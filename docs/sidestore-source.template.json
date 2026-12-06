@@ -1,0 +1,31 @@
+{
+  "name": "Vessel 更新源",
+  "identifier": "com.ballking666.vessel.source",
+  "sourceURL": "https://example.org/sidestore-source.json",
+  "apps": [
+    {
+      "name": "Vessel",
+      "bundleIdentifier": "com.ballking666.vessel",
+      "developerName": "Vessel",
+      "localizedDescription": "原生个人目标容器与随身家教交付台。支持液态容器进度、专注计时器、每日学习目标环、内联 Next Step 打卡、随手拍交作业收件箱、课中速记与云端双端同步。",
+      "iconURL": "https://example.org/AppIcon.png",
+      "tintColor": "5F4B8B",
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "buildVersion": "1",
+          "date": "2026-01-01T00:00:00Z",
+          "downloadURL": "https://example.org/Vessel.ipa",
+          "size": 0,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "minOSVersion": "17.0"
+        }
+      ]
+    }
+  ],
+  "news": []
+}

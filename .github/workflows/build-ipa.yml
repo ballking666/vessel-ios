@@ -19,6 +19,7 @@ jobs:
       contents: write
     env:
       RELEASE_TAG: v1.0.${{ github.run_number }}
+      SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/latest/download/sidestore-source.json
     defaults:
       run:
         shell: bash
@@ -83,9 +84,54 @@ jobs:
           test ! -e "$app/embedded.mobileprovision"
           xcrun lipo "$app/VesselApp" -verify_arch arm64
           codesign --force --sign - --timestamp=none --entitlements VesselApp/VesselApp.entitlements "$app"
+          codesign --display --entitlements - --xml "$app" > "$stage/VesselApp.entitlements"
           codesign --verify --deep --strict "$app"
           COPYFILE_DISABLE=1 ditto -c -k --norsrc --keepParent "$stage/Payload" "$GITHUB_WORKSPACE/Vessel.ipa"
           unzip -tq "$GITHUB_WORKSPACE/Vessel.ipa"
+
+      - name: Generate SideStore source
+        working-directory: .
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, plistlib, zipfile
+          from datetime import datetime, timezone
+          from pathlib import Path
+          env = os.environ
+          source = json.loads(Path("docs/sidestore-source.template.json").read_text(encoding="utf-8"))
+          app = source["apps"][0]
+          ipa = Path("Vessel.ipa")
+          root = "Payload/VesselApp.app"
+          with zipfile.ZipFile(ipa) as archive:
+              names = archive.namelist()
+              assert all(path.startswith("Payload/") for path in names)
+              assert not any("/PlugIns/" in path for path in names)
+              info = plistlib.loads(archive.read(f"{root}/Info.plist"))
+          assert info["CFBundleIdentifier"] == app["bundleIdentifier"]
+          assert info["CFBundleShortVersionString"] == env["RELEASE_TAG"][1:]
+          assert info["CFBundleVersion"] == env["GITHUB_RUN_NUMBER"]
+          stage = Path(env["RUNNER_TEMP"]) / "vessel-stage"
+          entitlements = plistlib.loads((stage / "VesselApp.entitlements").read_bytes())
+          app["appPermissions"] = {
+              "entitlements": sorted(entitlements),
+              "privacy": {k: v for k, v in info.items() if k.endswith("UsageDescription")},
+          }
+          repo = env["GITHUB_REPOSITORY"]
+          icon = "ios/VesselApp/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          assert Path(icon).is_file()
+          app["iconURL"] = f"https://raw.githubusercontent.com/{repo}/{env['GITHUB_SHA']}/{icon}"
+          source["identifier"] = app["bundleIdentifier"] + ".source." + repo.replace("/", ".").lower()
+          source["sourceURL"] = env["SOURCE_URL"]
+          app["versions"][0].update(
+              version=info["CFBundleShortVersionString"],
+              buildVersion=info["CFBundleVersion"],
+              minOSVersion=info["MinimumOSVersion"],
+              date=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              downloadURL=f"{env['GITHUB_SERVER_URL']}/{repo}/releases/download/{env['RELEASE_TAG']}/{ipa.name}",
+              size=ipa.stat().st_size,
+              sha256=hashlib.sha256(ipa.read_bytes()).hexdigest(),
+          )
+          Path("sidestore-source.json").write_text(json.dumps(source, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
 
       - uses: actions/upload-artifact@v4
         with:
@@ -103,14 +149,13 @@ jobs:
           draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' 2>/dev/null || true)
           case "$draft" in
             true)
-              gh release upload "$RELEASE_TAG" Vessel.ipa --clobber
+              gh release upload "$RELEASE_TAG" Vessel.ipa sidestore-source.json --clobber
               gh release edit "$RELEASE_TAG" --draft=false ;;
             false)
-              if ! gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -Fxq Vessel.ipa; then
-                gh release upload "$RELEASE_TAG" Vessel.ipa
-              fi ;;
+              gh release upload "$RELEASE_TAG" Vessel.ipa sidestore-source.json --clobber ;;
             *)
-              gh release create "$RELEASE_TAG" Vessel.ipa --target "$GITHUB_SHA" \
-                --title "Vessel $RELEASE_TAG" --notes "Vessel for iPhone and iPad." ;;
+              gh release create "$RELEASE_TAG" Vessel.ipa sidestore-source.json --target "$GITHUB_SHA" \
+                --title "Vessel $RELEASE_TAG" --notes "Vessel for iPhone and iPad. SideStore 更新源：$SOURCE_URL" ;;
           esac
-          gh release view "$RELEASE_TAG" --json assets | jq -e 'any(.assets[]; .name == "Vessel.ipa" and .size > 0)'
+          gh release view "$RELEASE_TAG" --json assets | jq -e 'any(.assets[]; .name == "Vessel.ipa" and .size > 0) and any(.assets[]; .name == "sidestore-source.json" and .size > 0)'
+          printf 'SideStore 更新源（可直接复制）\n\n%s\n' "$SOURCE_URL" >> "$GITHUB_STEP_SUMMARY"

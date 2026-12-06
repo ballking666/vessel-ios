@@ -65,7 +65,10 @@ import UIKit
                     Button("开启倒计时通知") { Task { await notifications.request() } }
                 }
             }.listRowBackground(VesselTheme.card)
-            Section("关于") { Text("Vessel · 记录每一笔投入。").font(.subheadline) }.listRowBackground(VesselTheme.card)
+            Section("关于") {
+                let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+                Text("Vessel v\(version) · 记录每一笔投入。").font(.subheadline)
+            }.listRowBackground(VesselTheme.card)
         }.vesselList().navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .task {
