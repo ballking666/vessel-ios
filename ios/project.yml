@@ -1,0 +1,42 @@
+name: Vessel
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: zh-Hans
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGNING_ALLOWED: "NO"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  VesselApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: VesselApp
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ballking666.vessel
+        INFOPLIST_FILE: VesselApp/Info.plist
+        CODE_SIGN_ENTITLEMENTS: VesselApp/VesselApp.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    scheme:
+      testTargets:
+        - VesselTests
+  VesselTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [VesselTests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ballking666.vessel.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/VesselApp.app/VesselApp"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+    dependencies:
+      - target: VesselApp
