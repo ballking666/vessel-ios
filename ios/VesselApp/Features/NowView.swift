@@ -223,7 +223,7 @@ import SwiftData
 
             if choices.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 7) {
+                    HStack(spacing: 5) {
                         ForEach(choices, id: \.id) { choice in
                             let active = choice.id == stage.id
                             Button {
@@ -233,8 +233,8 @@ import SwiftData
                                 Text(choice.code)
                                     .font(.caption2.monospaced().bold())
                                     .foregroundStyle(active ? VesselTheme.canvas : .white.opacity(0.84))
-                                    .padding(.horizontal, 11)
-                                    .padding(.vertical, 6)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
                                     .background(active ? VesselTheme.butter : .black.opacity(0.24), in: Capsule())
                                     .overlay(Capsule().strokeBorder(active ? .clear : .white.opacity(0.14), lineWidth: 0.7))
                             }
@@ -243,7 +243,7 @@ import SwiftData
                             .accessibilityAddTraits(active ? .isSelected : [])
                         }
                     }
-                    .padding(.trailing, 8)
+                    .padding(.trailing, 4)
                 }
             }
 
@@ -262,49 +262,68 @@ import SwiftData
                     color: VesselTheme.mint
                 )
                 heroDivider
-                Button {
-                    showingGoalSheet = true
-                    VesselHaptics.shared.play(.tab)
-                } label: {
-                    HStack(spacing: 8) {
-                        let target = max(30, dailyGoalMinutes)
-                        let pct = min(1.0, Double(overall.todayEffectiveMinutes) / Double(target))
-                        ZStack {
-                            Circle().stroke(.white.opacity(0.15), lineWidth: 3)
-                            Circle()
-                                .trim(from: 0, to: pct)
-                                .stroke(pct >= 1 ? VesselTheme.mint : VesselTheme.apricot,
-                                        style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                            Text("\(Int((pct * 100).rounded()))%")
-                                .font(.system(size: 8, weight: .bold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.9))
-                        }
-                        .frame(width: 28, height: 28)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("今日目标")
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.72))
-                                .lineLimit(1)
-                            Text(VesselStats.duration(overall.todayEffectiveMinutes))
-                                .font(.subheadline.monospacedDigit().weight(.bold))
-                                .foregroundStyle(pct >= 1 ? VesselTheme.mint : VesselTheme.apricot)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                            Text("/ \(target / 60)h")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.62))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("今日有效投入目标，已完成 \(VesselStats.duration(overall.todayEffectiveMinutes))，目标 \(max(30, dailyGoalMinutes) / 60) 小时，点按修改")
+                heroMetric(
+                    label: "今日有效",
+                    value: VesselStats.duration(overall.todayEffectiveMinutes),
+                    sub: nil,
+                    color: VesselTheme.apricot
+                )
             }
             .padding(12)
             .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.10), lineWidth: 0.7))
+
+            Button {
+                showingGoalSheet = true
+                VesselHaptics.shared.play(.tab)
+            } label: {
+                let target = max(30, dailyGoalMinutes)
+                let pct = min(1.0, Double(overall.todayEffectiveMinutes) / Double(target))
+                let pctInt = Int((pct * 100).rounded())
+                let ringColor = pct >= 1 ? VesselTheme.mint : VesselTheme.apricot
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle().stroke(.white.opacity(0.16), lineWidth: 3)
+                        Circle()
+                            .trim(from: 0, to: pct)
+                            .stroke(ringColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Text("\(pctInt)%")
+                            .font(.system(size: 8, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.92))
+                    }
+                    .frame(width: 28, height: 28)
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
+                            Text("今日学习目标")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.84))
+                            Spacer(minLength: 4)
+                            Text("\(VesselStats.duration(overall.todayEffectiveMinutes)) / \(target / 60) 小时")
+                                .font(.caption2.monospacedDigit().weight(.bold))
+                                .foregroundStyle(ringColor)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.5))
+                        }
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(.white.opacity(0.15))
+                                Capsule().fill(ringColor)
+                                    .frame(width: max(pct > 0 ? 6 : 0, geo.size.width * pct))
+                            }
+                        }
+                        .frame(height: 4)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(.black.opacity(0.20), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.white.opacity(0.10), lineWidth: 0.7))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("今日有效投入目标，已完成 \(VesselStats.duration(overall.todayEffectiveMinutes))，目标 \(max(30, dailyGoalMinutes) / 60) 小时，点按修改")
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
