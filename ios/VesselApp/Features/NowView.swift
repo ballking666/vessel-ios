@@ -518,11 +518,12 @@ import SwiftData
             if let check = nextCheck {
                 nextActionPill(
                     badge: "核验",
-                    text: check.title,
+                    text: check.label,
                     accent: accent.primary
                 ) {
                     _ = sync.saveLocal { _ in
                         check.isVerified = true
+                        check.verifiedAt = .now
                         check.touch()
                     }
                     VesselHaptics.shared.play(.check)
