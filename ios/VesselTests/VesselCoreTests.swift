@@ -362,23 +362,36 @@ final class VesselCoreTests: XCTestCase {
     }
 
     @MainActor func testDownloadNamesPreserveExtensionAndCannotSelectAnotherDirectory() {
-        XCTAssertEqual(TutorBrowser.safeName("讲义.pdf"), "讲义.pdf")
-        XCTAssertEqual(TutorBrowser.safeName("../nested/archive.zip"), "archive.zip")
-        XCTAssertEqual(TutorBrowser.safeName("nested\\audio.mp3"), "audio.mp3")
-        XCTAssertEqual(TutorBrowser.safeName(".."), "下载文件")
+        XCTAssertEqual(TutorAPIClient.safeName("讲义.pdf"), "讲义.pdf")
+        XCTAssertEqual(TutorAPIClient.safeName("../nested/archive.zip"), "archive.zip")
+        XCTAssertEqual(TutorAPIClient.safeName("nested\\audio.mp3"), "audio.mp3")
+        XCTAssertEqual(TutorAPIClient.safeName(".."), "教学文件")
     }
 
-    @MainActor func testTutorDownloadsAttachmentsAndFilesButDisplaysWorkbenchHTML() throws {
-        let url = try XCTUnwrap(URL(string: "https://tutor.invalid/asset"))
-        let html = URLResponse(url: url, mimeType: "text/html", expectedContentLength: 10, textEncodingName: "utf-8")
-        XCTAssertFalse(TutorBrowser.isDownload(html, canShow: true))
-        for mime in ["application/pdf", "audio/mpeg", "application/zip", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"] {
-            let file = URLResponse(url: url, mimeType: mime, expectedContentLength: 10, textEncodingName: nil)
-            XCTAssertTrue(TutorBrowser.isDownload(file, canShow: true))
+    @MainActor func testTutorClientOriginStatusCyclingAndOverviewDecoding() throws {
+        let url = try XCTUnwrap(URL(string: "https://demo.invalid/api/tutor/state"))
+        XCTAssertEqual(TutorAPIClient.originString(for: url), "https://demo.invalid")
+        XCTAssertEqual(TutorAPIClient.nextDeliveryStatus(after: "ready"), "sent")
+        XCTAssertEqual(TutorAPIClient.nextDeliveryStatus(after: "sent"), "postponed")
+        XCTAssertEqual(TutorAPIClient.nextDeliveryStatus(after: "postponed"), "ready")
+
+        let json = """
+        {
+          "students": [
+            {
+              "id": "stu_1", "name": "示例课程", "status": "active",
+              "rate_label": "¥100/h", "schedule_text": "周五 19:00",
+              "weekdays": [5], "due_error_count": 2,
+              "latest_label": "2026-12-06_第一课", "latest_delivery_status": "ready"
+            }
+          ]
         }
-        let attachment = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
-            headerFields: ["Content-Disposition": "attachment; filename=notes.txt"]))
-        XCTAssertTrue(TutorBrowser.isDownload(attachment, canShow: true))
+        """
+        let overview = try JSONDecoder().decode(TutorOverviewDTO.self, from: Data(json.utf8))
+        let stu = try XCTUnwrap(overview.students?.first)
+        XCTAssertEqual(stu.id, "stu_1")
+        XCTAssertEqual(stu.dueErrorCount, 2)
+        XCTAssertEqual(TutorAPIClient.deliveryLabel(for: stu.latestDeliveryStatus), "待发")
     }
 
     @MainActor func testContainerSelectionPrioritizesActiveStageBeforeLongTermAndUpcoming() {
