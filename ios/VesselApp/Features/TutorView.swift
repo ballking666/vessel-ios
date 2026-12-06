@@ -25,7 +25,7 @@ import UIKit
             VStack(alignment: .leading, spacing: 18) {
                 headerBar
 
-                if sync.config.tutorPage == nil {
+                if sync.config.tutorPage == nil && api.students.isEmpty {
                     offlineCard
                 } else if api.needsPasscode {
                     passcodeUnlockCard
@@ -34,7 +34,9 @@ import UIKit
                 } else if let err = api.errorMessage, api.students.isEmpty {
                     errorCard(err)
                 } else {
-                    if let err = api.errorMessage {
+                    if api.isUsingOfflineCache || sync.config.tutorPage == nil {
+                        offlineCacheBanner
+                    } else if let err = api.errorMessage {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(VesselTheme.apricot)
                             Text(err).font(.caption).foregroundStyle(VesselTheme.apricot)
@@ -148,16 +150,17 @@ import UIKit
 
     private var connectionPill: some View {
         let dotColor: Color = {
-            if sync.config.tutorPage == nil { return VesselTheme.muted }
             if api.needsPasscode { return VesselTheme.apricot }
             if api.connectedOrigin != nil { return VesselTheme.mint }
-            return VesselTheme.butter
+            if api.isUsingOfflineCache && !api.students.isEmpty { return VesselTheme.butter }
+            return VesselTheme.muted
         }()
         let label: String = {
-            if sync.config.tutorPage == nil { return "未连接" }
             if api.needsPasscode { return "待解锁" }
             if api.loading { return "连接中" }
-            return api.connectedOrigin != nil ? "已连电脑" : "待刷新"
+            if api.connectedOrigin != nil { return "已连电脑" }
+            if api.isUsingOfflineCache && !api.students.isEmpty { return "离线快照" }
+            return sync.config.tutorPage == nil ? "未连接" : "待刷新"
         }()
         return HStack(spacing: 6) {
             Circle().fill(dotColor).frame(width: 7, height: 7)
@@ -168,6 +171,38 @@ import UIKit
         .padding(.vertical, 6)
         .background(VesselTheme.card.opacity(0.9), in: Capsule())
         .overlay(Capsule().strokeBorder(VesselTheme.hairlineSoft, lineWidth: 0.8))
+    }
+
+    private var offlineCacheBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "icloud.slash.fill")
+                .foregroundStyle(VesselTheme.butter)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("离线快照模式 · 简报、错词与已缓存课件可随时翻看")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(VesselTheme.butter)
+                if let saved = api.lastSyncedAt {
+                    Text("上次同步：\(saved.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption2)
+                        .foregroundStyle(VesselTheme.muted)
+                }
+            }
+            Spacer(minLength: 4)
+            Button {
+                Task { await refreshAll() }
+            } label: {
+                Text(api.loading ? "连接中" : "重连")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(VesselTheme.canvas)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(VesselTheme.butter, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(api.loading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .vesselCard(accent: VesselTheme.butter, padding: 12)
     }
 
     // MARK: - States

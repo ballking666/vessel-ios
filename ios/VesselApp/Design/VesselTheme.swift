@@ -177,7 +177,9 @@ struct DuskSegmentedControl<Option: Hashable>: View {
                     VesselHaptics.shared.play(.tab)
                 } label: {
                     Text(pair.1)
-                        .font(.subheadline.weight(active ? .bold : .medium))
+                        .font((options.count >= 5 ? Font.caption : Font.subheadline).weight(active ? .bold : .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                         .foregroundStyle(active ? VesselTheme.canvas : VesselTheme.muted)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)

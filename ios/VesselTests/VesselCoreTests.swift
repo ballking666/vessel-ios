@@ -471,4 +471,59 @@ final class VesselCoreTests: XCTestCase {
         XCTAssertEqual(briefing.planBlocks?.first?.title, "回头听写")
         XCTAssertEqual(briefing.retestErrors?.first?.effectiveStatus, "open")
     }
+
+    @MainActor func testTutorOfflineCacheChatGradingAndStudioDecoding() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vessel-cache-test-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let cache = TutorOfflineCache(baseDirectory: dir)
+
+        let lessonJSON = """
+        {"name":"2026-12-07_演示课","path":"/lessons/demo","delivery_status":"ready","wechat_draft":"家长您好，今天练第226行。"}
+        """
+        let lesson = try JSONDecoder().decode(TutorLessonFolderDTO.self, from: Data(lessonJSON.utf8))
+        XCTAssertEqual(lesson.wechatDraft, "家长您好，今天练第226行。")
+        cache.saveLessons([lesson], studentId: "stu_demo")
+        XCTAssertEqual(cache.loadLessons(studentId: "stu_demo")?.first?.wechatDraft, lesson.wechatDraft)
+
+        let savedFile = try cache.saveFileData(Data("PDFDATA".utf8), remotePath: "/lessons/demo/Student.pdf", fileName: "Student.pdf")
+        XCTAssertEqual(cache.existingCachedFile(remotePath: "/lessons/demo/Student.pdf", fileName: "Student.pdf"), savedFile)
+
+        let chatJSON = """
+        {
+          "ok": true, "scope": "stu_demo",
+          "messages": [{"id": "m1", "role": "assistant", "text": "已规划好三段节奏"}],
+          "active_job": {"job_id": "j1", "scope": "stu_demo", "status": "running", "stage": "正在生成内容…", "partial_text": "第一段热身"}
+        }
+        """
+        let chat = try JSONDecoder().decode(TutorChatHistoryDTO.self, from: Data(chatJSON.utf8))
+        XCTAssertEqual(chat.activeJob?.partialText, "第一段热身")
+        XCTAssertTrue(chat.activeJob?.isRunning == true)
+        cache.saveChat(chat, studentId: "stu_demo")
+        XCTAssertEqual(cache.loadChat(studentId: "stu_demo")?.messages?.first?.text, "已规划好三段节奏")
+
+        let gradeJSON = """
+        {
+          "ok": true, "mode": "dictation",
+          "score_text": "正确 8 项，错误 1 项，待核 0 项",
+          "items": [{"no": "1", "target": "receive", "student_written": "recieve", "status": "wrong", "note": "ei 颠倒"}],
+          "suggested_errors": [{"item": "receive", "note": "ei 颠倒"}],
+          "wechat_draft": "家长您好，今天 9 个词写对了 8 个，下节课顺手再把 receive 复查一遍就行。"
+        }
+        """
+        let grade = try JSONDecoder().decode(TutorGradeResponseDTO.self, from: Data(gradeJSON.utf8))
+        XCTAssertEqual(grade.effectiveItems.count, 1)
+        XCTAssertEqual(grade.effectiveSuggestedErrors.first?.item, "receive")
+        XCTAssertTrue(grade.effectiveWechatDraft.contains("receive"))
+
+        let form = TutorAPIClient.buildMultipartForm(
+            boundary: "GradeB",
+            fields: [("student", "stu_demo"), ("mode", "dictation")],
+            fileFieldName: "images",
+            files: [TutorUploadFile(filename: "hw.jpg", mimeType: "image/jpeg", data: Data("JPG".utf8))]
+        )
+        let formStr = try XCTUnwrap(String(data: form, encoding: .utf8))
+        XCTAssertTrue(formStr.contains("name=\"images\"; filename=\"hw.jpg\""))
+        XCTAssertTrue(formStr.contains("name=\"mode\"\r\n\r\ndictation"))
+        XCTAssertEqual(TutorAPIClient.mimeType(for: "notes.pdf"), "application/pdf")
+    }
 }

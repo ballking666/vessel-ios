@@ -7,7 +7,7 @@
       "name": "Vessel",
       "bundleIdentifier": "com.ballking666.vessel",
       "developerName": "Vessel",
-      "localizedDescription": "原生个人目标容器与随身家教交付台。支持液态容器进度、专注计时器、每日学习目标环、内联 Next Step 打卡、随手拍交作业收件箱、课中速记与云端双端同步。",
+      "localizedDescription": "原生个人目标容器与全流程随身家教工作台。支持原生 AI 教研对话、Studio 蓝图与标杆资料源、照片与文件（PDF/Word/音频）收料直通备课、拍照批改听写/作文一键入错题库与家长反馈、离线快照与本地课件缓存、以及云端双端同步。",
       "iconURL": "https://example.org/AppIcon.png",
       "tintColor": "5F4B8B",
       "appPermissions": {

@@ -3,24 +3,31 @@ import PhotosUI
 import QuickLook
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 @MainActor struct TutorStudentDetailView: View {
     let student: TutorStudentDTO
     @ObservedObject var api: TutorAPIClient
 
-    @State private var segment = 0 // 0 = 成品, 1 = 随手收, 2 = 简报, 3 = 收尾
+    @State private var segment = 1 // 0 = 对话, 1 = 成品, 2 = 收改, 3 = 简报, 4 = 收尾
     @State private var lessons: [TutorLessonFolderDTO] = []
     @State private var briefing: TutorBriefingDTO?
     @State private var inboxItems: [TutorInboxItemDTO] = []
+    @State private var chatHistory: TutorChatHistoryDTO?
     @State private var loading = false
     @State private var busyFile: String?
     @State private var statusBusyFolder: String?
     @State private var errorMessage: String?
     @State private var toastText: String?
 
-    // Pocket Capture: Batch Photo Upload to PC Staging Inbox + Live Vocab/Error/Carryover Note
+    // Studio & Sources Sheet
+    @State private var showStudioSheet = false
+
+    // Pocket Capture & Inbox Dispatch
     @State private var pickedPhotos: [PhotosPickerItem] = []
+    @State private var showInboxFileImporter = false
     @State private var inboxUploading = false
+    @State private var inboxDispatching = false
     @State private var inboxNote = ""
     @State private var captureKind = "vocab"
     @State private var captureText = ""
@@ -57,7 +64,7 @@ import UIKit
                 studentHeaderCard
 
                 DuskSegmentedControl(
-                    options: [(0, "成品"), (1, "随手收"), (2, "简报"), (3, "收尾")],
+                    options: [(0, "对话"), (1, "成品"), (2, "收改"), (3, "简报"), (4, "收尾")],
                     selection: $segment
                 )
 
@@ -70,10 +77,22 @@ import UIKit
                 }
 
                 if segment == 0 {
-                    deliverablesSection
+                    TutorChatSectionView(
+                        student: student,
+                        api: api,
+                        chatHistory: $chatHistory,
+                        onOpenStudio: { showStudioSheet = true },
+                        onPreviewPath: { path, name in Task { await openPreviewPath(path, name: name) } },
+                        onSharePaths: { paths, draft in Task { await sharePaths(paths, copyDraft: draft) } },
+                        onPlayAudioPath: { path, name in Task { await toggleAudioPath(path, name: name) } },
+                        onToast: { showToast($0) },
+                        onLessonsMayHaveChanged: { Task { await refreshLessonsAndBriefing() } }
+                    )
                 } else if segment == 1 {
-                    pocketCaptureSection
+                    deliverablesSection
                 } else if segment == 2 {
+                    intakeAndGradeSection
+                } else if segment == 3 {
                     briefingSection
                 } else {
                     wrapUpSection
@@ -91,7 +110,9 @@ import UIKit
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { showStudioSheet = true } label: { Image(systemName: "sparkles") }
+                    .accessibilityLabel("资料源与 Studio 蓝图")
                 Button { Task { await loadData() } } label: { Image(systemName: "arrow.clockwise") }
                     .accessibilityLabel("刷新")
             }
@@ -101,7 +122,28 @@ import UIKit
             guard !newItems.isEmpty else { return }
             Task { await uploadPickedPhotos(newItems) }
         }
+        .fileImporter(
+            isPresented: $showInboxFileImporter,
+            allowedContentTypes: [.pdf, .plainText, .audio, .data],
+            allowsMultipleSelection: true
+        ) { result in
+            Task { await uploadImportedInboxFiles(result) }
+        }
         .onDisappear { audioPlayer.stop() }
+        .sheet(isPresented: $showStudioSheet) {
+            TutorStudioSheet(student: student, api: api) { start in
+                chatHistory = TutorChatHistoryDTO(
+                    ok: true,
+                    scope: start.scope,
+                    messages: start.messages ?? chatHistory?.messages,
+                    activeJob: start.job,
+                    latestJob: start.job,
+                    error: nil
+                )
+                segment = 0
+                showToast("已按蓝图启动生成")
+            }
+        }
         .sheet(item: $sharePayload) { payload in
             NativeShareSheet(items: payload.items)
         }
@@ -134,6 +176,13 @@ import UIKit
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(VesselTheme.apricot.opacity(0.15), in: Capsule())
+                } else if api.isUsingOfflineCache {
+                    Label("离线快照", systemImage: "icloud.slash")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(VesselTheme.butter)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(VesselTheme.butter.opacity(0.15), in: Capsule())
                 } else if let rate = student.rateLabel, !rate.isEmpty {
                     Text(rate)
                         .font(.caption2.monospacedDigit())
@@ -151,7 +200,7 @@ import UIKit
         .vesselCard(accent: VesselTheme.mint, padding: 14)
     }
 
-    // MARK: - Segment 0: Deliverables & WeChat Share
+    // MARK: - Segment 1: Deliverables & WeChat Share
 
     @ViewBuilder private var deliverablesSection: some View {
         if loading && lessons.isEmpty {
@@ -162,13 +211,13 @@ import UIKit
             .frame(maxWidth: .infinity, alignment: .leading)
             .vesselCard()
         } else if lessons.isEmpty {
-            Text("这个学生还没有已生成的课次成品。")
+            Text("这个学生还没有已生成的课次成品，点上方「对话」或右上角「✨」可直接出稿。")
                 .font(.subheadline)
                 .foregroundStyle(VesselTheme.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .vesselCard()
         } else {
-            ForEach(lessons.prefix(10)) { lesson in
+            ForEach(lessons.prefix(12)) { lesson in
                 lessonCard(lesson)
             }
         }
@@ -181,6 +230,7 @@ import UIKit
         let teacherFiles = lesson.teacherFiles ?? []
         let audioFiles = lesson.studentAudioFiles ?? lesson.audioFiles ?? []
         let bundle = lesson.allStudentDeliverables
+        let draft = (lesson.wechatDraft ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
@@ -205,16 +255,45 @@ import UIKit
 
             if !bundle.isEmpty {
                 Button {
-                    Task { await shareBundle(bundle, key: lesson.path) }
+                    Task { await shareBundle(bundle, key: lesson.path, copyDraft: draft.isEmpty ? nil : draft) }
                 } label: {
-                    Label(busyFile == lesson.path ? "正在准备学生文件…" : "一键发学生文件给微信（\(bundle.count) 份）",
-                          systemImage: "paperplane.fill")
-                        .font(.caption.weight(.bold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 2)
+                    Label(
+                        busyFile == lesson.path
+                            ? "正在准备学生文件…"
+                            : (draft.isEmpty
+                                ? "一键发学生文件给微信（\(bundle.count) 份）"
+                                : "复制话术并发学生文件给微信（\(bundle.count) 份）"),
+                        systemImage: "paperplane.fill"
+                    )
+                    .font(.caption.weight(.bold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 2)
                 }
                 .buttonStyle(DuskButton(primary: true, accent: VesselTheme.mint, fullWidth: true))
                 .disabled(busyFile != nil)
+            }
+
+            if !draft.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("配套微信话术").font(.caption2.weight(.bold)).foregroundStyle(VesselTheme.apricot)
+                        Spacer()
+                        Button("仅复制话术") {
+                            UIPasteboard.general.string = draft
+                            VesselHaptics.shared.play(.check)
+                            showToast("已复制配套话术")
+                        }
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(VesselTheme.mint)
+                    }
+                    Text(draft)
+                        .font(.caption)
+                        .foregroundStyle(VesselTheme.ink.opacity(0.9))
+                        .lineLimit(4)
+                        .textSelection(.enabled)
+                }
+                .padding(10)
+                .background(VesselTheme.glassDark.opacity(0.8), in: RoundedRectangle(cornerRadius: 11))
             }
 
             if !studentFiles.isEmpty {
@@ -237,6 +316,7 @@ import UIKit
                 .foregroundStyle(VesselTheme.muted)
             ForEach(files) { file in
                 let isPlaying = audioPlayer.playingPath == file.path && audioPlayer.isPlaying
+                let isCached = api.cachedFileURL(remotePath: file.path, suggestedName: file.name) != nil
                 HStack(spacing: 10) {
                     Button {
                         if isAudio {
@@ -254,6 +334,14 @@ import UIKit
                                 .foregroundStyle(VesselTheme.ink)
                                 .lineLimit(1)
                             Spacer(minLength: 4)
+                            if isCached {
+                                Text("离线")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(VesselTheme.mint)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(VesselTheme.mint.opacity(0.14), in: Capsule())
+                            }
                             if busyFile == file.path {
                                 ProgressView().scaleEffect(0.75).tint(VesselTheme.mint)
                             }
@@ -283,16 +371,16 @@ import UIKit
         }
     }
 
-    // MARK: - Segment 1: Pocket Capture (Push WeChat Photos to PC Staging Inbox + Live Vocab/Error)
+    // MARK: - Segment 2: Intake (Photos + Files -> AI Dispatch), Native Photo Grading & Live Note
 
-    private var pocketCaptureSection: some View {
+    private var intakeAndGradeSection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Card 1: Push photos straight into PC Vessel Staging Inbox
+            // Card 1: Full-File Staging Inbox + 1-Tap AI Dispatch
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     Image(systemName: "tray.and.arrow.down.fill").foregroundStyle(VesselTheme.apricot)
-                    Text("推卷子图进电脑材料篮")
-                        .font(.headline.weight(.bold))
+                    Text("收材料进暂存篮（照片 + PDF/Word/音频）")
+                        .font(.subheadline.weight(.bold))
                         .foregroundStyle(VesselTheme.butter)
                     Spacer()
                     Text("已攒 \(inboxItems.count) 份")
@@ -300,47 +388,48 @@ import UIKit
                         .foregroundStyle(VesselTheme.apricot)
                 }
 
-                Text("家长微信发的卷子图、听写图直接从相册多选推送，不经文件传输助手，自动出现在电脑左侧「材料暂存篮」里等你攒齐再出稿。")
-                    .font(.caption)
-                    .foregroundStyle(VesselTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                TextField("可选备注（如：周五学校卷第1-4页）", text: $inboxNote)
+                TextField("可选备注（如：周五学校卷第1-4页、只要阅读与听写）", text: $inboxNote)
                     .font(.caption)
                     .foregroundStyle(VesselTheme.ink)
                     .padding(10)
                     .background(VesselTheme.glassDark, in: RoundedRectangle(cornerRadius: 11))
                     .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(VesselTheme.hairlineSoft))
 
-                PhotosPicker(
-                    selection: $pickedPhotos,
-                    maxSelectionCount: 10,
-                    matching: .images
-                ) {
-                    HStack(spacing: 8) {
-                        if inboxUploading {
-                            ProgressView().tint(VesselTheme.canvas).scaleEffect(0.85)
-                        } else {
-                            Image(systemName: "photo.on.rectangle.angled")
+                HStack(spacing: 8) {
+                    PhotosPicker(selection: $pickedPhotos, maxSelectionCount: 10, matching: .images) {
+                        HStack(spacing: 6) {
+                            if inboxUploading { ProgressView().tint(VesselTheme.canvas).scaleEffect(0.8) }
+                            else { Image(systemName: "photo.on.rectangle.angled") }
+                            Text(inboxUploading ? "推送中…" : "选照片")
+                                .font(.caption.weight(.bold))
                         }
-                        Text(inboxUploading ? "正在推送到电脑…" : "从相册多选照片推送（最多 10 张）")
-                            .font(.subheadline.weight(.bold))
+                        .foregroundStyle(VesselTheme.canvas)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(VesselTheme.apricot, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                     }
-                    .foregroundStyle(VesselTheme.canvas)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(VesselTheme.apricot, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .disabled(inboxUploading)
+
+                    Button {
+                        showInboxFileImporter = true
+                    } label: {
+                        Label("导入文件 (PDF/Word)", systemImage: "doc.badge.plus")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(VesselTheme.ink)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(VesselTheme.glassDark, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(VesselTheme.hairline))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(inboxUploading)
                 }
-                .disabled(inboxUploading)
 
                 if !inboxItems.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("电脑暂存篮里已有：")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(VesselTheme.muted)
                         ForEach(inboxItems.prefix(12)) { item in
                             HStack(spacing: 8) {
-                                Image(systemName: item.kind == "image" ? "photo.fill" : "doc.fill")
+                                Image(systemName: item.kind == "image" ? "photo.fill" : (item.kind == "audio" ? "waveform" : "doc.fill"))
                                     .font(.caption)
                                     .foregroundStyle(VesselTheme.butter)
                                 Text(item.name)
@@ -362,11 +451,43 @@ import UIKit
                             .background(VesselTheme.glassDark.opacity(0.75), in: RoundedRectangle(cornerRadius: 10))
                         }
                     }
+
+                    HStack(spacing: 8) {
+                        Button {
+                            Task { await dispatchStagedInbox(mode: "discuss") }
+                        } label: {
+                            Label(inboxDispatching ? "发起中…" : "合并聊方案", systemImage: "bubble.left.fill")
+                                .font(.caption.weight(.bold))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(DuskButton(primary: true, accent: VesselTheme.mint, fullWidth: true))
+                        .disabled(inboxDispatching)
+
+                        Button {
+                            Task { await dispatchStagedInbox(mode: "produce") }
+                        } label: {
+                            Label("合并直接出稿", systemImage: "sparkles")
+                                .font(.caption.weight(.bold))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(DuskButton(primary: true, accent: VesselTheme.butter, fullWidth: true))
+                        .disabled(inboxDispatching)
+                    }
                 }
             }
             .vesselCard(accent: VesselTheme.apricot, padding: 15)
 
-            // Card 2: Instant Live Note (Vocab / Error / Carryover)
+            // Card 2: Native Photo Grading (Dictation & Essay)
+            TutorGradingCardView(
+                student: student,
+                api: api,
+                onPreviewPDF: { path, name in Task { await openPreviewPath(path, name: name) } },
+                onSharePDF: { path in Task { await sharePaths([path], copyDraft: nil) } },
+                onToast: { showToast($0) },
+                onErrorsCommitted: { Task { await refreshLessonsAndBriefing() } }
+            )
+
+            // Card 3: Instant Live Note (Vocab / Error / Carryover)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     Image(systemName: "bolt.fill").foregroundStyle(VesselTheme.mint)
@@ -415,10 +536,34 @@ import UIKit
         }
     }
 
-    // MARK: - Segment 2: Pre-Class Briefing (with Plan Blocks + 1-Tap Retest Grading)
+    // MARK: - Segment 3: Pre-Class Briefing (Offline Ready + 1-Tap Teacher PDF)
 
     @ViewBuilder private var briefingSection: some View {
         if let briefing {
+            if let teacherPdf = briefing.latestLesson?.teacherPdf, !teacherPdf.isEmpty {
+                Button {
+                    Task { await openPreviewPath(teacherPdf, name: (briefing.latestLesson?.name ?? "教师版") + ".pdf") }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "doc.richtext.fill").foregroundStyle(VesselTheme.canvas)
+                        Text(busyFile == teacherPdf ? "正在打开教师版 PDF…" : "一键打开本课教师版 PDF")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(VesselTheme.canvas)
+                        Spacer()
+                        if api.cachedFileURL(remotePath: teacherPdf) != nil {
+                            Text("已缓存")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(VesselTheme.canvas.opacity(0.85))
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(VesselTheme.butter, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(busyFile != nil)
+            }
+
             if let carry = briefing.carryoverScope, !carry.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("本节接续范围").font(.caption.weight(.bold)).foregroundStyle(VesselTheme.mint)
@@ -534,10 +679,30 @@ import UIKit
         }
     }
 
-    // MARK: - Segment 3: 10-Second Post-Class Wrap-Up
+    // MARK: - Segment 4: Post-Class Wrap-Up (with Live-Note Carryover Prefill)
 
     private var wrapUpSection: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if let liveNotes = briefing?.todayLiveNotes, !liveNotes.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "sparkles").foregroundStyle(VesselTheme.mint)
+                    Text("今日课中已记 \(liveNotes.count) 条生词/错题/续接")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(VesselTheme.mint)
+                    Spacer()
+                    Button("一键带入") {
+                        applyTodayLiveNotes(liveNotes)
+                    }
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(VesselTheme.canvas)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(VesselTheme.mint, in: Capsule())
+                    .buttonStyle(.plain)
+                }
+                .vesselCard(accent: VesselTheme.mint, padding: 12)
+            }
+
             VStack(alignment: .leading, spacing: 8) {
                 Text("本节课时").font(.caption.weight(.semibold)).foregroundStyle(VesselTheme.muted)
                 HStack(spacing: 8) {
@@ -619,6 +784,17 @@ import UIKit
     // MARK: - Actions
 
     private func loadData() async {
+        // Hydrate cached data immediately for zero-lag offline UX
+        if lessons.isEmpty, let cached = api.offlineCache.loadLessons(studentId: student.id) {
+            lessons = cached
+        }
+        if briefing == nil, let cached = api.offlineCache.loadBriefing(studentId: student.id) {
+            briefing = cached
+        }
+        if chatHistory == nil, let cached = api.offlineCache.loadChat(studentId: student.id) {
+            chatHistory = cached
+        }
+
         loading = true
         errorMessage = nil
         defer { loading = false }
@@ -626,12 +802,46 @@ import UIKit
             async let lessonsTask = api.fetchLessons(studentId: student.id)
             async let briefingTask = api.fetchBriefing(studentId: student.id)
             async let inboxTask = api.fetchInbox(studentId: student.id)
+            async let chatTask = api.fetchChat(studentId: student.id)
             lessons = try await lessonsTask
             briefing = try? await briefingTask
             inboxItems = (try? await inboxTask) ?? []
+            chatHistory = (try? await chatTask) ?? chatHistory
         } catch {
-            errorMessage = error.localizedDescription
+            if lessons.isEmpty && briefing == nil {
+                errorMessage = error.localizedDescription
+            }
         }
+    }
+
+    private func refreshLessonsAndBriefing() async {
+        if let freshLessons = try? await api.fetchLessons(studentId: student.id) {
+            lessons = freshLessons
+        }
+        if let freshBriefing = try? await api.fetchBriefing(studentId: student.id) {
+            briefing = freshBriefing
+        }
+        if let freshInbox = try? await api.fetchInbox(studentId: student.id) {
+            inboxItems = freshInbox
+        }
+    }
+
+    private func applyTodayLiveNotes(_ notes: [TutorLiveNoteEntryDTO]) {
+        let vocabs = notes.filter { $0.kind == "vocab" }.map(\.text)
+        let errs = notes.filter { $0.kind == "error" }.map(\.text)
+        let carries = notes.filter { $0.kind == "carryover" }.map(\.text)
+        if let lastCarry = carries.last, wrapCarryover.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            wrapCarryover = lastCarry
+        }
+        if wrapSummary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            var parts: [String] = []
+            if !vocabs.isEmpty { parts.append("课中重点词汇：\(vocabs.prefix(5).joined(separator: "、"))") }
+            if !errs.isEmpty { parts.append("易错点：\(errs.prefix(3).joined(separator: "、"))") }
+            if let lastCarry = carries.last { parts.append("待续接：\(lastCarry)") }
+            wrapSummary = parts.joined(separator: "；")
+        }
+        VesselHaptics.shared.play(.check)
+        showToast("已带入今日课中记录")
     }
 
     private func uploadPickedPhotos(_ items: [PhotosPickerItem]) async {
@@ -646,7 +856,6 @@ import UIKit
             let stamp = Int(Date().timeIntervalSince1970)
             for (idx, item) in items.enumerated() {
                 if let raw = try await item.loadTransferable(type: Data.self) {
-                    // Normalize to JPEG so HEIC photos render universally on Windows PC Vessel
                     let jpeg = UIImage(data: raw)?.jpegData(compressionQuality: 0.86) ?? raw
                     uploads.append(TutorUploadFile(
                         filename: "iphone_\(stamp)_\(idx + 1).jpg",
@@ -659,7 +868,36 @@ import UIKit
             inboxItems = try await api.uploadToInbox(studentId: student.id, files: uploads, note: inboxNote)
             inboxNote = ""
             VesselHaptics.shared.play(.deposit)
-            showToast("已推送 \(uploads.count) 张图进电脑材料篮")
+            showToast("已推送 \(uploads.count) 张图进材料篮")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func uploadImportedInboxFiles(_ result: Result<[URL], Error>) async {
+        guard case .success(let urls) = result else { return }
+        inboxUploading = true
+        errorMessage = nil
+        defer { inboxUploading = false }
+        var uploads: [TutorUploadFile] = []
+        for url in urls.prefix(8) {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let data = try? Data(contentsOf: url), !data.isEmpty {
+                let name = url.lastPathComponent
+                uploads.append(TutorUploadFile(
+                    filename: name,
+                    mimeType: TutorAPIClient.mimeType(for: name),
+                    data: data
+                ))
+            }
+        }
+        guard !uploads.isEmpty else { return }
+        do {
+            inboxItems = try await api.uploadToInbox(studentId: student.id, files: uploads, note: inboxNote)
+            inboxNote = ""
+            VesselHaptics.shared.play(.deposit)
+            showToast("已导入 \(uploads.count) 份文件到材料篮")
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -669,6 +907,32 @@ import UIKit
         do {
             inboxItems = try await api.deleteInboxItem(studentId: student.id, itemId: item.id)
             VesselHaptics.shared.play(.tab)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func dispatchStagedInbox(mode: String) async {
+        inboxDispatching = true
+        errorMessage = nil
+        defer { inboxDispatching = false }
+        do {
+            let prompt = mode == "discuss"
+                ? "请先完整核对这些材料里的题目、词表和易错点，帮我定本课方案（先讨论不出 PDF）。"
+                : "请按这些材料和标杆风格，直接制作本课出版级双版课件。"
+            let start = try await api.dispatchInbox(studentId: student.id, mode: mode, prompt: prompt, clearAfter: true)
+            inboxItems = []
+            chatHistory = TutorChatHistoryDTO(
+                ok: true,
+                scope: start.scope,
+                messages: start.messages ?? chatHistory?.messages,
+                activeJob: start.job,
+                latestJob: start.job,
+                error: nil
+            )
+            segment = 0
+            VesselHaptics.shared.play(.deposit)
+            showToast(mode == "discuss" ? "已发给 AI 讨论方案" : "已发给 AI 直接出稿")
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -728,33 +992,53 @@ import UIKit
     }
 
     private func openPreview(_ file: TutorFileItemDTO) async {
-        busyFile = file.path
+        await openPreviewPath(file.path, name: file.name)
+    }
+
+    private func openPreviewPath(_ path: String, name: String) async {
+        busyFile = path
         defer { busyFile = nil }
         do {
-            previewURL = try await api.downloadFile(remotePath: file.path, suggestedName: file.name)
+            previewURL = try await api.downloadFile(remotePath: path, suggestedName: name)
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
     private func shareSingle(_ file: TutorFileItemDTO) async {
-        busyFile = file.path
+        await sharePaths([file.path], copyDraft: nil)
+    }
+
+    private func sharePaths(_ paths: [String], copyDraft: String?) async {
+        guard let first = paths.first else { return }
+        busyFile = first
         defer { busyFile = nil }
         do {
-            let local = try await api.downloadFile(remotePath: file.path, suggestedName: file.name)
-            sharePayload = SharePayload(items: [local])
+            var urls: [URL] = []
+            for p in paths.prefix(10) {
+                urls.append(try await api.downloadFile(remotePath: p))
+            }
+            if let copyDraft, !copyDraft.isEmpty {
+                UIPasteboard.general.string = copyDraft
+                showToast("已复制话术，切微信粘贴即可")
+            }
+            if !urls.isEmpty { sharePayload = SharePayload(items: urls) }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    private func shareBundle(_ files: [TutorFileItemDTO], key: String) async {
+    private func shareBundle(_ files: [TutorFileItemDTO], key: String, copyDraft: String?) async {
         busyFile = key
         defer { busyFile = nil }
         do {
             var urls: [URL] = []
             for f in files.prefix(10) {
                 urls.append(try await api.downloadFile(remotePath: f.path, suggestedName: f.name))
+            }
+            if let copyDraft, !copyDraft.isEmpty {
+                UIPasteboard.general.string = copyDraft
+                showToast("已复制配套话术，直接发微信即可")
             }
             if !urls.isEmpty { sharePayload = SharePayload(items: urls) }
         } catch {
@@ -763,15 +1047,19 @@ import UIKit
     }
 
     private func toggleAudio(_ file: TutorFileItemDTO) async {
-        if audioPlayer.playingPath == file.path {
+        await toggleAudioPath(file.path, name: file.name)
+    }
+
+    private func toggleAudioPath(_ path: String, name: String) async {
+        if audioPlayer.playingPath == path {
             audioPlayer.togglePause()
             return
         }
-        busyFile = file.path
+        busyFile = path
         defer { busyFile = nil }
         do {
-            let local = try await api.downloadFile(remotePath: file.path, suggestedName: file.name)
-            audioPlayer.play(url: local, path: file.path)
+            let local = try await api.downloadFile(remotePath: path, suggestedName: name)
+            audioPlayer.play(url: local, path: path)
         } catch {
             errorMessage = error.localizedDescription
         }

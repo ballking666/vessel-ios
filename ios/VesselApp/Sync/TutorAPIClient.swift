@@ -1,9 +1,9 @@
-import Foundation
 import Combine
+import Foundation
 
 // MARK: - Native Tutor API DTOs (matching Vessel /api/tutor/* contracts)
 
-struct TutorOverviewDTO: Decodable {
+struct TutorOverviewDTO: Codable {
     let students: [TutorStudentDTO]?
     let wechatDrafts: [TutorWechatDraftDTO]?
     let recentSessions: [TutorSessionDTO]?
@@ -15,7 +15,7 @@ struct TutorOverviewDTO: Decodable {
     }
 }
 
-struct TutorStudentDTO: Decodable, Identifiable, Equatable {
+struct TutorStudentDTO: Codable, Identifiable, Equatable {
     let id: String
     let name: String
     let status: String
@@ -50,7 +50,6 @@ struct TutorStudentDTO: Decodable, Identifiable, Equatable {
 
     func classDayBadge(now: Date = .now, calendar: Calendar = .current) -> (label: String, isToday: Bool)? {
         guard status == "active", let days = weekdays, !days.isEmpty else { return nil }
-        // Convert Calendar weekday (1=Sun..7=Sat) to ISO weekday (1=Mon..7=Sun)
         func isoWeekday(_ date: Date) -> Int {
             let w = calendar.component(.weekday, from: date)
             return w == 1 ? 7 : w - 1
@@ -64,13 +63,13 @@ struct TutorStudentDTO: Decodable, Identifiable, Equatable {
     }
 }
 
-struct TutorWechatDraftDTO: Decodable, Identifiable {
+struct TutorWechatDraftDTO: Codable, Identifiable, Equatable {
     var id: String { label + "|" + text }
     let label: String
     let text: String
 }
 
-struct TutorSessionDTO: Decodable, Identifiable {
+struct TutorSessionDTO: Codable, Identifiable {
     var id: String { "\(studentId ?? studentName)-\(date)-\(sessionId ?? "regular")" }
     let date: String
     let studentId: String?
@@ -91,19 +90,20 @@ struct TutorSessionDTO: Decodable, Identifiable {
     }
 }
 
-struct TutorFileItemDTO: Decodable, Identifiable, Equatable {
+struct TutorFileItemDTO: Codable, Identifiable, Equatable {
     var id: String { path }
     let name: String
     let path: String
     let ext: String
 }
 
-struct TutorLessonFolderDTO: Decodable, Identifiable, Equatable {
+struct TutorLessonFolderDTO: Codable, Identifiable, Equatable {
     var id: String { path }
     let name: String
     let path: String
     let updatedAt: String?
     let deliveryStatus: String?
+    let wechatDraft: String?
     let studentFiles: [TutorFileItemDTO]?
     let teacherFiles: [TutorFileItemDTO]?
     let audioFiles: [TutorFileItemDTO]?
@@ -113,6 +113,7 @@ struct TutorLessonFolderDTO: Decodable, Identifiable, Equatable {
         case name, path
         case updatedAt = "updated_at"
         case deliveryStatus = "delivery_status"
+        case wechatDraft = "wechat_draft"
         case studentFiles = "student_files"
         case teacherFiles = "teacher_files"
         case audioFiles = "audio_files"
@@ -126,13 +127,13 @@ struct TutorLessonFolderDTO: Decodable, Identifiable, Equatable {
     }
 }
 
-struct TutorLessonsResponseDTO: Decodable {
+struct TutorLessonsResponseDTO: Codable {
     let ok: Bool
     let lessons: [TutorLessonFolderDTO]?
     let error: String?
 }
 
-struct TutorErrorRecordDTO: Decodable, Identifiable {
+struct TutorErrorRecordDTO: Codable, Identifiable, Equatable {
     var id: String { recordId ?? (item + "|" + (addedDate ?? "")) }
     let recordId: String?
     let retestStatus: String?
@@ -156,7 +157,7 @@ struct TutorErrorRecordDTO: Decodable, Identifiable {
     }
 }
 
-struct TutorPlanBlockDTO: Decodable, Identifiable {
+struct TutorPlanBlockDTO: Codable, Identifiable, Equatable {
     let id: String
     let timeRange: String
     let title: String
@@ -168,7 +169,7 @@ struct TutorPlanBlockDTO: Decodable, Identifiable {
     }
 }
 
-struct TutorVocabQuizItemDTO: Decodable, Identifiable {
+struct TutorVocabQuizItemDTO: Codable, Identifiable, Equatable {
     var id: String { text + "|" + (printedPage ?? "") }
     let text: String
     let note: String?
@@ -180,7 +181,21 @@ struct TutorVocabQuizItemDTO: Decodable, Identifiable {
     }
 }
 
-struct TutorBriefingLessonDTO: Decodable {
+struct TutorLiveNoteEntryDTO: Codable, Identifiable, Equatable {
+    var id: String { (createdAt ?? "") + "|" + kind + "|" + text }
+    let date: String?
+    let kind: String
+    let text: String
+    let note: String?
+    let createdAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case date, kind, text, note
+        case createdAt = "created_at"
+    }
+}
+
+struct TutorBriefingLessonDTO: Codable, Equatable {
     let name: String
     let path: String
     let teacherPdf: String?
@@ -195,12 +210,13 @@ struct TutorBriefingLessonDTO: Decodable {
     }
 }
 
-struct TutorBriefingDTO: Decodable {
+struct TutorBriefingDTO: Codable, Equatable {
     let carryoverScope: String?
     let stagedInboxCount: Int?
     let vocabPadCount: Int?
     let effectiveTeachingStyle: String?
     let planBlocks: [TutorPlanBlockDTO]?
+    let todayLiveNotes: [TutorLiveNoteEntryDTO]?
     let latestLesson: TutorBriefingLessonDTO?
     let answerQuickCheck: [String]?
     let vocabQuizItems: [TutorVocabQuizItemDTO]?
@@ -212,6 +228,7 @@ struct TutorBriefingDTO: Decodable {
         case vocabPadCount = "vocab_pad_count"
         case effectiveTeachingStyle = "effective_teaching_style"
         case planBlocks = "plan_blocks"
+        case todayLiveNotes = "today_live_notes"
         case latestLesson = "latest_lesson"
         case answerQuickCheck = "answer_quick_check"
         case vocabQuizItems = "vocab_quiz_items"
@@ -219,7 +236,7 @@ struct TutorBriefingDTO: Decodable {
     }
 }
 
-struct TutorInboxItemDTO: Decodable, Identifiable, Equatable {
+struct TutorInboxItemDTO: Codable, Identifiable, Equatable {
     let id: String
     let name: String
     let kind: String
@@ -235,27 +252,27 @@ struct TutorInboxItemDTO: Decodable, Identifiable, Equatable {
     }
 }
 
-struct TutorInboxResponseDTO: Decodable {
+struct TutorInboxResponseDTO: Codable {
     let ok: Bool?
     let items: [TutorInboxItemDTO]?
     let added: [TutorInboxItemDTO]?
     let error: String?
 }
 
-struct TutorLiveNoteResponseDTO: Decodable {
+struct TutorLiveNoteResponseDTO: Codable {
     let ok: Bool?
     let kind: String?
     let briefing: TutorBriefingDTO?
     let error: String?
 }
 
-struct TutorErrorStatusResponseDTO: Decodable {
+struct TutorErrorStatusResponseDTO: Codable {
     let ok: Bool?
     let entry: TutorErrorRecordDTO?
     let error: String?
 }
 
-struct TutorRadarItemDTO: Decodable, Identifiable, Equatable {
+struct TutorRadarItemDTO: Codable, Identifiable, Equatable {
     var id: String { "\(studentId)-\(date)" }
     let studentId: String
     let studentName: String
@@ -291,11 +308,263 @@ struct TutorRadarItemDTO: Decodable, Identifiable, Equatable {
     }
 }
 
-struct TutorRadarResponseDTO: Decodable {
+struct TutorRadarResponseDTO: Codable {
     let ok: Bool?
     let today: String?
     let items: [TutorRadarItemDTO]?
     let error: String?
+}
+
+// MARK: - Native Chat, Studio, Sources & Grading DTOs
+
+struct TutorChatAttachmentDTO: Codable, Identifiable, Equatable {
+    var id: String { path }
+    let name: String
+    let kind: String
+    let path: String
+}
+
+struct TutorChatArtifactFileDTO: Codable, Identifiable, Equatable {
+    var id: String { path }
+    let label: String
+    let path: String
+    let kind: String
+    let side: String
+    let lessonFolder: String?
+
+    enum CodingKeys: String, CodingKey {
+        case label, path, kind, side
+        case lessonFolder = "lesson_folder"
+    }
+}
+
+struct TutorChatDeliverableDTO: Codable, Identifiable, Equatable {
+    var id: String { folder ?? files.first?.path ?? "deliverable" }
+    let folder: String?
+    let title: String?
+    let files: [TutorChatArtifactFileDTO]
+}
+
+struct TutorChatArtifactsDTO: Codable, Equatable {
+    let folder: String?
+    let deliverables: [TutorChatDeliverableDTO]?
+    let files: [TutorChatArtifactFileDTO]?
+    let wechatDrafts: [TutorWechatDraftDTO]?
+    let suggestedReplies: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case folder, deliverables, files
+        case wechatDrafts = "wechat_drafts"
+        case suggestedReplies = "suggested_replies"
+    }
+
+    var allFiles: [TutorChatArtifactFileDTO] {
+        var seen = Set<String>()
+        var result: [TutorChatArtifactFileDTO] = []
+        for group in deliverables ?? [] {
+            for f in group.files where seen.insert(f.path).inserted {
+                result.append(f)
+            }
+        }
+        for f in files ?? [] where seen.insert(f.path).inserted {
+            result.append(f)
+        }
+        return result
+    }
+}
+
+struct TutorChatMessageDTO: Codable, Identifiable, Equatable {
+    let id: String
+    let role: String
+    let text: String
+    let createdAt: String?
+    let attachments: [TutorChatAttachmentDTO]?
+    let artifacts: TutorChatArtifactsDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case id, role, text, attachments, artifacts
+        case createdAt = "created_at"
+    }
+}
+
+struct TutorChatJobDTO: Codable, Identifiable, Equatable {
+    var id: String { jobId }
+    let jobId: String
+    let scope: String
+    let status: String
+    let stage: String?
+    let partialText: String?
+    let error: String?
+    let updatedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case scope, status, stage, error
+        case jobId = "job_id"
+        case partialText = "partial_text"
+        case updatedAt = "updated_at"
+    }
+
+    var isRunning: Bool { status == "pending" || status == "running" }
+}
+
+struct TutorChatHistoryDTO: Codable, Equatable {
+    let ok: Bool?
+    let scope: String?
+    let messages: [TutorChatMessageDTO]?
+    let activeJob: TutorChatJobDTO?
+    let latestJob: TutorChatJobDTO?
+    let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, scope, messages, error
+        case activeJob = "active_job"
+        case latestJob = "latest_job"
+    }
+}
+
+struct TutorChatStartResponseDTO: Codable {
+    let ok: Bool?
+    let scope: String?
+    let job: TutorChatJobDTO?
+    let messages: [TutorChatMessageDTO]?
+    let error: String?
+}
+
+struct TutorSourceItemDTO: Codable, Identifiable, Equatable {
+    let id: String
+    let group: String
+    let label: String
+    let subtitle: String?
+    let path: String?
+    let defaultChecked: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case id, group, label, subtitle, path
+        case defaultChecked = "default_checked"
+    }
+}
+
+struct TutorSourcesResponseDTO: Codable {
+    let ok: Bool?
+    let sources: [TutorSourceItemDTO]?
+    let selectedSourceIds: [String]?
+    let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, sources, error
+        case selectedSourceIds = "selected_source_ids"
+    }
+}
+
+struct TutorStudioBlueprintDTO: Codable, Identifiable, Equatable {
+    let id: String
+    let card: String
+    let title: String
+    let subtitle: String
+    let accent: String?
+    let recommended: Bool?
+}
+
+struct TutorStudioNoteDTO: Codable, Identifiable, Equatable {
+    let id: String
+    let title: String
+    let content: String
+    let pinned: Bool?
+    let updatedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, content, pinned
+        case updatedAt = "updated_at"
+    }
+}
+
+struct TutorStudioResponseDTO: Codable {
+    let ok: Bool?
+    let teachingStyle: String?
+    let effectiveTeachingStyle: String?
+    let notes: [TutorStudioNoteDTO]?
+    let selectedSourceIds: [String]?
+    let benchmarkSourceIds: [String]?
+    let blueprints: [TutorStudioBlueprintDTO]?
+    let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, notes, blueprints, error
+        case teachingStyle = "teaching_style"
+        case effectiveTeachingStyle = "effective_teaching_style"
+        case selectedSourceIds = "selected_source_ids"
+        case benchmarkSourceIds = "benchmark_source_ids"
+    }
+}
+
+struct TutorGradeDictationItemDTO: Codable, Identifiable, Equatable {
+    var id: String { "\(no)|\(target)|\(studentWritten)" }
+    let no: String
+    let target: String
+    let studentWritten: String
+    let status: String
+    let note: String?
+
+    enum CodingKeys: String, CodingKey {
+        case no, target, status, note
+        case studentWritten = "student_written"
+    }
+}
+
+struct TutorGradeSuggestedErrorDTO: Codable, Identifiable, Equatable {
+    var id: String { item + "|" + (note ?? "") }
+    let item: String
+    let note: String?
+}
+
+struct TutorGradePayloadDTO: Codable, Equatable {
+    let summary: String?
+    let scoreText: String?
+    let items: [TutorGradeDictationItemDTO]?
+    let overallComment: String?
+    let transcribedText: String?
+    let topTwoRevisions: [String]?
+    let upgradedVersion: String?
+    let wechatDraft: String?
+    let suggestedErrors: [TutorGradeSuggestedErrorDTO]?
+
+    enum CodingKeys: String, CodingKey {
+        case summary, items
+        case scoreText = "score_text"
+        case overallComment = "overall_comment"
+        case transcribedText = "transcribed_text"
+        case topTwoRevisions = "top_two_revisions"
+        case upgradedVersion = "upgraded_version"
+        case wechatDraft = "wechat_draft"
+        case suggestedErrors = "suggested_errors"
+    }
+}
+
+struct TutorGradeResponseDTO: Codable, Equatable {
+    let ok: Bool?
+    let mode: String?
+    let folder: String?
+    let pdf: String?
+    let summary: String?
+    let scoreText: String?
+    let items: [TutorGradeDictationItemDTO]?
+    let data: TutorGradePayloadDTO?
+    let wechatDraft: String?
+    let suggestedErrors: [TutorGradeSuggestedErrorDTO]?
+    let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, mode, folder, pdf, summary, items, data, error
+        case scoreText = "score_text"
+        case wechatDraft = "wechat_draft"
+        case suggestedErrors = "suggested_errors"
+    }
+
+    var effectiveItems: [TutorGradeDictationItemDTO] { items ?? data?.items ?? [] }
+    var effectiveSummary: String { summary ?? data?.summary ?? data?.overallComment ?? "" }
+    var effectiveScoreText: String { scoreText ?? data?.scoreText ?? "" }
+    var effectiveWechatDraft: String { wechatDraft ?? data?.wechatDraft ?? "" }
+    var effectiveSuggestedErrors: [TutorGradeSuggestedErrorDTO] { suggestedErrors ?? data?.suggestedErrors ?? [] }
 }
 
 struct TutorUploadFile {
@@ -388,22 +657,29 @@ enum TutorAPIError: LocalizedError {
     @Published private(set) var needsPasscode = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var connectedOrigin: String?
+    @Published private(set) var lastSyncedAt: Date?
+    @Published private(set) var isUsingOfflineCache = false
 
+    let offlineCache: TutorOfflineCache
     private let session: URLSession
     private var activeOrigin: URL?
-    private lazy var cacheDir: URL = {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("VesselTutorFiles", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }()
 
-    init() {
+    init(offlineCache: TutorOfflineCache = .shared) {
+        self.offlineCache = offlineCache
         let cfg = URLSessionConfiguration.default
         cfg.httpShouldSetCookies = true
         cfg.httpCookieAcceptPolicy = .always
-        cfg.timeoutIntervalForRequest = 20
-        cfg.timeoutIntervalForResource = 90
+        cfg.timeoutIntervalForRequest = 30
+        cfg.timeoutIntervalForResource = 180
         session = URLSession(configuration: cfg)
+
+        if let cached = offlineCache.loadOverview() {
+            self.students = cached.students
+            self.radarItems = cached.radarItems
+            self.wechatDrafts = cached.wechatDrafts
+            self.lastSyncedAt = cached.savedAt
+            self.isUsingOfflineCache = true
+        }
     }
 
     static func originString(for url: URL) -> String {
@@ -446,20 +722,30 @@ enum TutorAPIError: LocalizedError {
     }
 
     static func buildMultipartBody(boundary: String, files: [TutorUploadFile], note: String) -> Data {
+        let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fields: [(String, String)] = cleanNote.isEmpty ? [] : [("note", cleanNote)]
+        return buildMultipartForm(boundary: boundary, fields: fields, fileFieldName: "files", files: files)
+    }
+
+    static func buildMultipartForm(
+        boundary: String,
+        fields: [(String, String)],
+        fileFieldName: String,
+        files: [TutorUploadFile]
+    ) -> Data {
         var body = Data()
         func append(_ string: String) {
             if let data = string.data(using: .utf8) { body.append(data) }
         }
-        let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanNote.isEmpty {
+        for (name, value) in fields {
             append("--\(boundary)\r\n")
-            append("Content-Disposition: form-data; name=\"note\"\r\n\r\n")
-            append("\(cleanNote)\r\n")
+            append("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n")
+            append("\(value)\r\n")
         }
         for file in files {
             let safe = safeName(file.filename).replacingOccurrences(of: "\"", with: "_")
             append("--\(boundary)\r\n")
-            append("Content-Disposition: form-data; name=\"files\"; filename=\"\(safe)\"\r\n")
+            append("Content-Disposition: form-data; name=\"\(fileFieldName)\"; filename=\"\(safe)\"\r\n")
             append("Content-Type: \(file.mimeType)\r\n\r\n")
             body.append(file.data)
             append("\r\n")
@@ -474,10 +760,27 @@ enum TutorAPIError: LocalizedError {
         return clean.isEmpty || clean.hasPrefix(".") || clean == "/" ? "教学文件" : clean
     }
 
+    static func mimeType(for filename: String) -> String {
+        let ext = (filename as NSString).pathExtension.lowercased()
+        switch ext {
+        case "pdf": return "application/pdf"
+        case "docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        case "txt", "md": return "text/plain"
+        case "mp3": return "audio/mpeg"
+        case "m4a": return "audio/mp4"
+        case "wav": return "audio/wav"
+        case "png": return "image/png"
+        case "webp": return "image/webp"
+        case "mp4", "mov": return "video/mp4"
+        default: return "image/jpeg"
+        }
+    }
+
     func setTunnelOrigin(_ pageURL: URL?) {
         guard let pageURL, let scheme = pageURL.scheme, let host = pageURL.host else {
             activeOrigin = nil
             connectedOrigin = nil
+            if !students.isEmpty { isUsingOfflineCache = true }
             return
         }
         var comp = URLComponents()
@@ -521,6 +824,7 @@ enum TutorAPIError: LocalizedError {
         guard activeOrigin != nil else {
             connectedOrigin = nil
             errorMessage = nil
+            if !students.isEmpty { isUsingOfflineCache = true }
             return
         }
         loading = true
@@ -533,32 +837,58 @@ enum TutorAPIError: LocalizedError {
             wechatDrafts = decoded.wechatDrafts ?? []
             connectedOrigin = activeOrigin?.host
             needsPasscode = false
-            // Best-effort pull of upcoming class radar (gracefully ignored on older servers)
+            isUsingOfflineCache = false
+            lastSyncedAt = Date()
             if let radarData = try? await requestData(path: "/api/tutor/dashboard/radar", method: "GET"),
                let decodedRadar = try? JSONDecoder().decode(TutorRadarResponseDTO.self, from: radarData),
                decodedRadar.ok != false {
                 radarItems = decodedRadar.items ?? []
             }
+            offlineCache.saveOverview(students: students, radarItems: radarItems, wechatDrafts: wechatDrafts)
         } catch TutorAPIError.authRequired {
             needsPasscode = true
             errorMessage = nil
         } catch {
+            connectedOrigin = nil
+            if !students.isEmpty {
+                isUsingOfflineCache = true
+            }
             errorMessage = error.localizedDescription
         }
     }
 
+    // MARK: - Briefing, Lessons & Delivery
+
     func fetchBriefing(studentId: String) async throws -> TutorBriefingDTO {
         let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
-        let data = try await requestData(path: "/api/tutor/students/\(escaped)/briefing", method: "GET")
-        return try JSONDecoder().decode(TutorBriefingDTO.self, from: data)
+        do {
+            let data = try await requestData(path: "/api/tutor/students/\(escaped)/briefing", method: "GET")
+            let decoded = try JSONDecoder().decode(TutorBriefingDTO.self, from: data)
+            offlineCache.saveBriefing(decoded, studentId: studentId)
+            return decoded
+        } catch {
+            if let cached = offlineCache.loadBriefing(studentId: studentId) {
+                return cached
+            }
+            throw error
+        }
     }
 
     func fetchLessons(studentId: String) async throws -> [TutorLessonFolderDTO] {
         let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
-        let data = try await requestData(path: "/api/tutor/students/\(escaped)/lessons", method: "GET")
-        let decoded = try JSONDecoder().decode(TutorLessonsResponseDTO.self, from: data)
-        if !decoded.ok, let err = decoded.error { throw TutorAPIError.serverError(err) }
-        return decoded.lessons ?? []
+        do {
+            let data = try await requestData(path: "/api/tutor/students/\(escaped)/lessons", method: "GET")
+            let decoded = try JSONDecoder().decode(TutorLessonsResponseDTO.self, from: data)
+            if !decoded.ok, let err = decoded.error { throw TutorAPIError.serverError(err) }
+            let list = decoded.lessons ?? []
+            offlineCache.saveLessons(list, studentId: studentId)
+            return list
+        } catch {
+            if let cached = offlineCache.loadLessons(studentId: studentId) {
+                return cached
+            }
+            throw error
+        }
     }
 
     func setDeliveryStatus(folder: String, status: String) async throws -> String {
@@ -577,6 +907,139 @@ enum TutorAPIError: LocalizedError {
         if let err = decoded.error, !err.isEmpty { throw TutorAPIError.serverError(err) }
         return decoded
     }
+
+    // MARK: - Native AI Chat & Streaming/Reconnect
+
+    func fetchChat(studentId: String) async throws -> TutorChatHistoryDTO {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        do {
+            let data = try await requestData(path: "/api/tutor/chat/\(escaped)", method: "GET")
+            let decoded = try JSONDecoder().decode(TutorChatHistoryDTO.self, from: data)
+            if decoded.ok == false, let err = decoded.error { throw TutorAPIError.serverError(err) }
+            offlineCache.saveChat(decoded, studentId: studentId)
+            return decoded
+        } catch {
+            if let cached = offlineCache.loadChat(studentId: studentId) {
+                return cached
+            }
+            throw error
+        }
+    }
+
+    func startChat(
+        studentId: String,
+        message: String,
+        turnMode: String = "discuss",
+        files: [TutorUploadFile] = [],
+        selectedSources: [String]? = nil,
+        lockedPlan: String = ""
+    ) async throws -> TutorChatStartResponseDTO {
+        guard let origin = activeOrigin else { throw TutorAPIError.noServer }
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        guard let url = URL(string: "/api/tutor/chat/\(escaped)", relativeTo: origin)?.absoluteURL else {
+            throw TutorAPIError.unreachable
+        }
+        var fields: [(String, String)] = [
+            ("message", message),
+            ("client_turn_id", UUID().uuidString),
+            ("turn_mode", turnMode)
+        ]
+        if let selectedSources,
+           let json = try? JSONSerialization.data(withJSONObject: selectedSources),
+           let str = String(data: json, encoding: .utf8) {
+            fields.append(("selected_sources", str))
+        }
+        if !lockedPlan.isEmpty {
+            fields.append(("locked_plan", lockedPlan))
+        }
+        let boundary = "VesselChat-\(UUID().uuidString)"
+        let payload = Self.buildMultipartForm(boundary: boundary, fields: fields, fileFieldName: "files", files: files)
+        let data = try await requestRaw(
+            url: url,
+            method: "POST",
+            body: payload,
+            contentType: "multipart/form-data; boundary=\(boundary)",
+            allowRetry: true
+        )
+        let decoded = try JSONDecoder().decode(TutorChatStartResponseDTO.self, from: data)
+        if decoded.ok == false, let err = decoded.error { throw TutorAPIError.serverError(err) }
+        return decoded
+    }
+
+    func cancelChat(studentId: String) async throws {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        _ = try await requestData(path: "/api/tutor/chat/\(escaped)/cancel", method: "POST", body: Data("{}".utf8))
+    }
+
+    func resetChat(studentId: String) async throws {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        _ = try await requestData(path: "/api/tutor/chat/\(escaped)", method: "DELETE")
+    }
+
+    // MARK: - Sources, ★ Benchmarks & Studio Blueprints
+
+    func fetchSources(studentId: String) async throws -> TutorSourcesResponseDTO {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        let data = try await requestData(path: "/api/tutor/students/\(escaped)/sources", method: "GET")
+        let decoded = try JSONDecoder().decode(TutorSourcesResponseDTO.self, from: data)
+        if decoded.ok == false, let err = decoded.error { throw TutorAPIError.serverError(err) }
+        return decoded
+    }
+
+    func saveSelectedSources(studentId: String, ids: [String]) async throws -> [String] {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        let body = try JSONSerialization.data(withJSONObject: ["selected_source_ids": ids])
+        let data = try await requestData(path: "/api/tutor/students/\(escaped)/sources/selection", method: "PUT", body: body)
+        let decoded = try JSONDecoder().decode(TutorSourcesResponseDTO.self, from: data)
+        return decoded.selectedSourceIds ?? ids
+    }
+
+    func fetchStudio(studentId: String) async throws -> TutorStudioResponseDTO {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        let data = try await requestData(path: "/api/tutor/students/\(escaped)/studio", method: "GET")
+        let decoded = try JSONDecoder().decode(TutorStudioResponseDTO.self, from: data)
+        if decoded.ok == false, let err = decoded.error { throw TutorAPIError.serverError(err) }
+        return decoded
+    }
+
+    func saveBenchmarks(studentId: String, ids: [String]) async throws -> [String] {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        let body = try JSONSerialization.data(withJSONObject: ["benchmark_source_ids": ids])
+        let data = try await requestData(path: "/api/tutor/students/\(escaped)/studio/benchmarks", method: "PUT", body: body)
+        let decoded = try JSONDecoder().decode(TutorStudioResponseDTO.self, from: data)
+        return decoded.benchmarkSourceIds ?? ids
+    }
+
+    func savePlanNote(studentId: String, title: String, content: String) async throws {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        let body = try JSONSerialization.data(withJSONObject: ["title": title, "content": content, "pinned": true])
+        _ = try await requestData(path: "/api/tutor/students/\(escaped)/studio/notes", method: "POST", body: body)
+    }
+
+    func produceStudioCard(
+        studentId: String,
+        card: String,
+        blueprintId: String? = nil,
+        customInstruction: String = "",
+        noteId: String? = nil,
+        selectedSourceIds: [String]? = nil
+    ) async throws -> TutorChatStartResponseDTO {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        var payload: [String: Any] = ["card": card]
+        if let blueprintId, !blueprintId.isEmpty { payload["blueprint_id"] = blueprintId }
+        if !customInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            payload["custom_instruction"] = customInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let noteId, !noteId.isEmpty { payload["note_id"] = noteId }
+        if let selectedSourceIds { payload["selected_source_ids"] = selectedSourceIds }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let data = try await requestData(path: "/api/tutor/students/\(escaped)/studio/produce", method: "POST", body: body)
+        let decoded = try JSONDecoder().decode(TutorChatStartResponseDTO.self, from: data)
+        if decoded.ok == false, let err = decoded.error { throw TutorAPIError.serverError(err) }
+        return decoded
+    }
+
+    // MARK: - Staging Inbox & Dispatch
 
     func fetchInbox(studentId: String) async throws -> [TutorInboxItemDTO] {
         let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
@@ -615,12 +1078,80 @@ enum TutorAPIError: LocalizedError {
         return decoded.items ?? []
     }
 
+    func dispatchInbox(
+        studentId: String,
+        mode: String,
+        prompt: String = "",
+        clearAfter: Bool = true
+    ) async throws -> TutorChatStartResponseDTO {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        let payload: [String: Any] = [
+            "mode": mode,
+            "prompt": prompt,
+            "clear_after": clearAfter
+        ]
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let data = try await requestData(path: "/api/tutor/students/\(escaped)/inbox/dispatch", method: "POST", body: body)
+        let decoded = try JSONDecoder().decode(TutorChatStartResponseDTO.self, from: data)
+        if decoded.ok == false, let err = decoded.error { throw TutorAPIError.serverError(err) }
+        return decoded
+    }
+
+    // MARK: - Native Photo Grading (Dictation & Essay) + Error Bank Batch Commit
+
+    func submitGrade(
+        studentId: String,
+        mode: String,
+        images: [TutorUploadFile],
+        title: String = "",
+        referenceText: String = "",
+        promptText: String = ""
+    ) async throws -> TutorGradeResponseDTO {
+        guard let origin = activeOrigin else { throw TutorAPIError.noServer }
+        guard let url = URL(string: "/api/tutor/run/grade", relativeTo: origin)?.absoluteURL else {
+            throw TutorAPIError.unreachable
+        }
+        var fields: [(String, String)] = [
+            ("student", studentId),
+            ("mode", mode)
+        ]
+        if !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            fields.append(("title", title.trimmingCharacters(in: .whitespacesAndNewlines)))
+        }
+        if !referenceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            fields.append(("reference_text", referenceText.trimmingCharacters(in: .whitespacesAndNewlines)))
+        }
+        if !promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            fields.append(("prompt_text", promptText.trimmingCharacters(in: .whitespacesAndNewlines)))
+        }
+        let boundary = "VesselGrade-\(UUID().uuidString)"
+        let payload = Self.buildMultipartForm(boundary: boundary, fields: fields, fileFieldName: "images", files: images)
+        let data = try await requestRaw(
+            url: url,
+            method: "POST",
+            body: payload,
+            contentType: "multipart/form-data; boundary=\(boundary)",
+            allowRetry: true
+        )
+        let decoded = try JSONDecoder().decode(TutorGradeResponseDTO.self, from: data)
+        if decoded.ok == false, let err = decoded.error { throw TutorAPIError.serverError(err) }
+        return decoded
+    }
+
+    func addErrorsBatch(studentId: String, items: [TutorGradeSuggestedErrorDTO]) async throws {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        let mapped = items.map { ["item": $0.item, "note": $0.note ?? ""] }
+        let body = try JSONSerialization.data(withJSONObject: ["items": mapped])
+        _ = try await requestData(path: "/api/tutor/errors/\(escaped)/batch", method: "POST", body: body)
+    }
+
     func captureLiveNote(studentId: String, kind: String, text: String, note: String = "") async throws -> TutorBriefingDTO? {
         let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
         let body = try JSONSerialization.data(withJSONObject: ["kind": kind, "text": text, "note": note])
         let data = try await requestData(path: "/api/tutor/students/\(escaped)/live-note", method: "POST", body: body)
         let decoded = try JSONDecoder().decode(TutorLiveNoteResponseDTO.self, from: data)
         if decoded.ok == false, let err = decoded.error { throw TutorAPIError.serverError(err) }
+        if let b = decoded.briefing { offlineCache.saveBriefing(b, studentId: studentId) }
         return decoded.briefing
     }
 
@@ -633,22 +1164,43 @@ enum TutorAPIError: LocalizedError {
         return decoded.entry
     }
 
-    func downloadFile(remotePath: String, suggestedName: String? = nil) async throws -> URL {
-        guard let origin = activeOrigin else { throw TutorAPIError.noServer }
+    // MARK: - Persistent Offline-Aware File Download (PDF & Audio)
+
+    func cachedFileURL(remotePath: String, suggestedName: String? = nil) -> URL? {
+        let fallbackName = (remotePath.replacingOccurrences(of: "\\", with: "/") as NSString).lastPathComponent
+        let fileName = Self.safeName(suggestedName ?? fallbackName)
+        return offlineCache.existingCachedFile(remotePath: remotePath, fileName: fileName)
+    }
+
+    func downloadFile(remotePath: String, suggestedName: String? = nil, forceRefresh: Bool = false) async throws -> URL {
+        let fallbackName = (remotePath.replacingOccurrences(of: "\\", with: "/") as NSString).lastPathComponent
+        let fileName = Self.safeName(suggestedName ?? fallbackName)
+        if !forceRefresh, let cached = offlineCache.existingCachedFile(remotePath: remotePath, fileName: fileName) {
+            if activeOrigin == nil || isUsingOfflineCache {
+                return cached
+            }
+        }
+        guard let origin = activeOrigin else {
+            if let cached = offlineCache.existingCachedFile(remotePath: remotePath, fileName: fileName) {
+                return cached
+            }
+            throw TutorAPIError.noServer
+        }
         var comp = URLComponents(url: origin.appendingPathComponent("api/tutor/file"), resolvingAgainstBaseURL: false)
         comp?.queryItems = [
             URLQueryItem(name: "path", value: remotePath),
             URLQueryItem(name: "download", value: "true")
         ]
         guard let url = comp?.url else { throw TutorAPIError.unreachable }
-        let data = try await requestRaw(url: url, method: "GET", body: nil, allowRetry: true)
-        let fallbackName = (remotePath.replacingOccurrences(of: "\\", with: "/") as NSString).lastPathComponent
-        let fileName = Self.safeName(suggestedName ?? fallbackName)
-        let folder = cacheDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let dest = folder.appendingPathComponent(fileName)
-        try data.write(to: dest, options: .atomic)
-        return dest
+        do {
+            let data = try await requestRaw(url: url, method: "GET", body: nil, allowRetry: true)
+            return try offlineCache.saveFileData(data, remotePath: remotePath, fileName: fileName)
+        } catch {
+            if let cached = offlineCache.existingCachedFile(remotePath: remotePath, fileName: fileName) {
+                return cached
+            }
+            throw error
+        }
     }
 
     // MARK: - Internal Request Plumbing
@@ -665,7 +1217,6 @@ enum TutorAPIError: LocalizedError {
         req.httpMethod = method
         req.setValue("VesselApp/1.0", forHTTPHeaderField: "User-Agent")
         if method != "GET" && method != "HEAD" {
-            // Required by Vessel remoteAuth.ts same-origin CSRF check
             req.setValue(Self.originString(for: origin), forHTTPHeaderField: "Origin")
             if body != nil {
                 req.setValue(contentType, forHTTPHeaderField: "Content-Type")
