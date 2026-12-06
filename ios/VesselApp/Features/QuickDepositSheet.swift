@@ -11,6 +11,8 @@ import SwiftUI
     @State private var note = ""
     @State private var errorMessage: String?
 
+    private static let studyTags = ["刷题", "推导公式", "复盘错题", "写代码", "看讲义", "备课"]
+
     init(draft: DepositDraft) {
         self.draft = draft
         _kind = State(initialValue: draft.kind)
@@ -97,10 +99,32 @@ import SwiftUI
                         .vesselCard(padding: 15)
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("备注（选填）")
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("快捷标签与备注（选填）")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(VesselTheme.muted)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 7) {
+                                ForEach(Self.studyTags, id: \.self) { tag in
+                                    let active = note.contains(tag)
+                                    Button(tag) {
+                                        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        if trimmed.isEmpty {
+                                            note = tag
+                                        } else if !trimmed.contains(tag) {
+                                            note = "\(trimmed) · \(tag)"
+                                        }
+                                        VesselHaptics.shared.play(.tab)
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(active ? VesselTheme.canvas : VesselTheme.ink)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 6)
+                                    .background(active ? accent.primary : VesselTheme.elevated, in: Capsule())
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
                         TextField("记下本次进度或复盘…", text: $note, axis: .vertical)
                             .lineLimit(2...5)
                             .font(.subheadline)
