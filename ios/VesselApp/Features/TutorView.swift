@@ -44,14 +44,16 @@ import UIKit
                     VStack(alignment: .leading, spacing: 18) {
                         Image(systemName: "book.pages").font(.largeTitle).foregroundStyle(VesselTheme.mint)
                         Text("家教工作台").font(.title.bold())
-                        Text("在电脑上运行 start-quick-tunnel.ps1 后，这里会自动发现最新地址；也可以在设置里手动填写临时隧道地址。当前离线不影响「当前 / 计时 / 容器」正常使用。")
+                        Text("在电脑上运行快捷隧道启动脚本（如启动家教手机隧道.cmd）后，这里会自动发现最新地址；也可以在设置里手动填写临时隧道地址。当前离线不影响「当前 / 计时 / 容器」正常使用。")
                             .font(.subheadline).foregroundStyle(VesselTheme.muted)
-                        Button("刷新同步状态") { refreshTunnel() }.buttonStyle(DuskButton(primary: true))
-                        Button("前往设置") { nav.sheet = .settings }.buttonStyle(DuskButton())
-                    }.frame(maxWidth: .infinity, alignment: .leading).vesselCard().padding().frame(maxWidth: 600)
+                        HStack(spacing: 10) {
+                            Button("刷新同步状态") { refreshTunnel() }.buttonStyle(DuskButton(primary: true, fullWidth: true))
+                            Button("前往设置") { nav.sheet = .settings }.buttonStyle(DuskButton(fullWidth: true))
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).vesselCard(accent: VesselTheme.mint).padding().frame(maxWidth: 600)
                 }.frame(maxWidth: .infinity)
             }
-        }.background(VesselTheme.canvas).navigationTitle("家教").navigationBarTitleDisplayMode(.inline)
+        }.background(DuskBackdrop()).navigationTitle("家教").navigationBarTitleDisplayMode(.inline)
             .task(id: sync.config.tutorPage) {
                 if let url = sync.config.tutorPage { browser.load(url) } else { browser.disconnect() }
             }

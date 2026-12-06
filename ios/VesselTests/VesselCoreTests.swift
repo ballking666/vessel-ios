@@ -380,4 +380,23 @@ final class VesselCoreTests: XCTestCase {
             headerFields: ["Content-Disposition": "attachment; filename=notes.txt"]))
         XCTAssertTrue(TutorBrowser.isDownload(attachment, canShow: true))
     }
+
+    @MainActor func testContainerSelectionPrioritizesActiveStageBeforeLongTermAndUpcoming() {
+        let s1 = VesselStage(id: "stage-1", title: "阶段一", code: "STAGE 01")
+        s1.statusRaw = "active"; s1.sortOrder = 1
+        let s4 = VesselStage(id: "stage-4", title: "阶段四", code: "STAGE 04")
+        s4.statusRaw = "upcoming"; s4.sortOrder = 4
+        let lt = VesselStage(id: "long-term", title: "长期", code: "LONG-TERM")
+        lt.statusRaw = "active"; lt.sortOrder = 8
+
+        let future = VesselContainer(id: "c-future", stageId: "stage-4", title: "未来项")
+        future.sortOrder = 0
+        let active = VesselContainer(id: "c-active", stageId: "stage-1", title: "当前项")
+        active.sortOrder = 2
+        let pinned = VesselContainer(id: "c-pinned", stageId: "long-term", title: "置顶项")
+        pinned.pinnedOnNow = true; pinned.sortOrder = 0
+
+        let ordered = VesselContainer.orderedForSelection(containers: [future, pinned, active], stages: [s1, s4, lt])
+        XCTAssertEqual(ordered.map(\.id), ["c-active", "c-pinned", "c-future"])
+    }
 }

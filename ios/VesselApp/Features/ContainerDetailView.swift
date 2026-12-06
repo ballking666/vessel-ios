@@ -15,90 +15,211 @@ import SwiftData
 
     init(container: VesselContainer) { self.container = container }
 
+    private var accent: VesselAccent { VesselAccent(tone: container.accentRaw) }
     private var checks: [VesselCapabilityCheck] {
         allChecks.filter { $0.containerId == container.id && $0.deletedAt == nil }
     }
-    private var intel: [VesselIntelItem] { allIntel.filter { $0.containerId == container.id && $0.deletedAt == nil } }
-    private var deposits: [VesselDeposit] { allDeposits.filter { $0.containerId == container.id && $0.deletedAt == nil } }
-    private var stats: VesselStats { VesselStats(containers: [container], deposits: deposits, checks: checks) }
+    private var intel: [VesselIntelItem] {
+        allIntel.filter { $0.containerId == container.id && $0.deletedAt == nil }
+    }
+    private var deposits: [VesselDeposit] {
+        allDeposits.filter { $0.containerId == container.id && $0.deletedAt == nil }
+    }
+    private var stats: VesselStats {
+        VesselStats(containers: [container], deposits: deposits, checks: checks)
+    }
 
     var body: some View {
         Group {
             if !container.isVisible {
                 ContentUnavailableView("容器已不可用", systemImage: "archivebox")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(DuskBackdrop())
             } else {
-                List {
-                    Section { header }.listRowBackground(VesselTheme.card)
-                    Section { actions }.listRowBackground(VesselTheme.card)
-                    if !container.steps.isEmpty || container.notesMd?.isEmpty == false {
-                        Section("步骤与备注") {
-                            ForEach(Array(container.steps.enumerated()), id: \.offset) { item in Text(item.element) }
-                            if let note = container.notesMd, !note.isEmpty { Text(note).textSelection(.enabled) }
-                        }.listRowBackground(VesselTheme.card)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        heroCard
+                        actionsCard
+                        if !container.steps.isEmpty || container.notesMd?.isEmpty == false {
+                            notesCard
+                        }
+                        checksCard
+                        intelCard
+                        depositsCard
                     }
-                    checkSection
-                    intelSection
-                    depositSection
-                }.vesselList()
-            }
-        }.navigationTitle(container.isVisible ? container.title : "容器")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.visible, for: .navigationBar)
-            .toolbar {
-                if container.isVisible {
-                    ToolbarItem(placement: .topBarTrailing) { Button("编辑") { nav.sheet = .editor(container) } }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 30)
+                    .frame(maxWidth: 760)
+                    .frame(maxWidth: .infinity)
                 }
+                .scrollDismissesKeyboard(.interactively)
+                .background(DuskBackdrop(accentTint: accent.primary))
             }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(container.code ?? VesselLabels.name(container.categoryRaw)).font(.caption.monospaced()).foregroundStyle(VesselTheme.muted)
-                    Text("有效投入").font(.subheadline)
-                    Text(VesselStats.duration(stats.effectiveMinutes)).font(.largeTitle.monospacedDigit()).foregroundStyle(VesselTheme.butter)
+        }
+        .navigationTitle(container.isVisible ? container.title : "容器")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            if container.isVisible {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("编辑") { nav.sheet = .editor(container) }
                 }
-                Spacer()
-                LiquidColumnView(fill: stats.fill(for: container), accent: VesselAccent(tone: container.accentRaw)).frame(width: 46, height: 120)
-            }
-            HStack { breakdown("独立", stats.solo); breakdown("AI 辅助", stats.assisted); breakdown("AI 后台", stats.background) }
-            Divider()
-            LabeledContent("软预算", value: container.softBudgetMinutes.map(VesselStats.duration) ?? "未设置")
-            LabeledContent("期限", value: container.deadlineDate ?? VesselLabels.name(container.deadlineStatusRaw))
-            Toggle("置顶到当前", isOn: Binding(get: { container.pinnedOnNow }, set: { pinned in
-                sync.saveLocal { _ in container.pinnedOnNow = pinned; container.touch() }
-            }))
-        }.padding(.vertical, 6)
-    }
-
-    private func breakdown(_ label: String, _ value: Int) -> some View {
-        VStack(alignment: .leading) {
-            Text(label).font(.caption).foregroundStyle(VesselTheme.muted)
-            Text(VesselStats.duration(value)).font(.subheadline.monospacedDigit())
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var actions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
-                    ForEach(["time", "milestone", "entry"], id: \.self) { kind in
-                        Button { nav.sheet = .deposit(DepositDraft(container: container, kind: kind)) } label: {
-                            Label(VesselLabels.name(kind), systemImage: "plus")
-                        }.buttonStyle(DuskButton())
-                    }
-                }
-            }
-            if container.statusRaw == "active" {
-                Button { nav.start(container, timer: timer) } label: { Label("开始计时", systemImage: "play.fill") }
-                    .buttonStyle(DuskButton(primary: true))
             }
         }
     }
 
-    private var checkSection: some View {
-        Section("能力核验清单") {
+    private var heroCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 6) {
+                        Circle().fill(accent.primary).frame(width: 7, height: 7)
+                        Text(container.code ?? VesselLabels.name(container.categoryRaw))
+                            .font(.caption.monospaced().bold())
+                            .foregroundStyle(VesselTheme.muted)
+                    }
+                    Text("有效投入")
+                        .font(.caption)
+                        .foregroundStyle(VesselTheme.muted)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(VesselStats.duration(stats.effectiveMinutes))
+                            .font(.system(size: 34, weight: .black, design: .rounded).monospacedDigit())
+                            .foregroundStyle(VesselTheme.butter)
+                        if let budget = container.softBudgetMinutes, budget > 0 {
+                            Text("/ \(VesselStats.duration(budget))")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(VesselTheme.muted)
+                        }
+                    }
+                    HStack(spacing: 6) {
+                        Text(VesselLabels.name(container.statusRaw))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(VesselTheme.mint)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(VesselTheme.mint.opacity(0.14), in: Capsule())
+                        if container.deadlineStatusRaw != "none" || container.deadlineDate != nil {
+                            Text(container.deadlineDate ?? VesselLabels.name(container.deadlineStatusRaw))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(VesselTheme.apricot)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(VesselTheme.elevated, in: Capsule())
+                        }
+                    }
+                }
+                Spacer()
+                LiquidColumnView(fill: stats.fill(for: container), accent: accent)
+                    .frame(width: 52, height: 126)
+            }
+
+            HStack(spacing: 8) {
+                breakdownChip("独立投入", stats.solo, VesselTheme.butter)
+                breakdownChip("AI 辅助", stats.assisted, VesselTheme.mint)
+                breakdownChip("AI 后台", stats.background, VesselTheme.muted)
+            }
+
+            Divider().overlay(VesselTheme.hairlineSoft)
+
+            Toggle(isOn: Binding(get: { container.pinnedOnNow }, set: { pinned in
+                sync.saveLocal { _ in container.pinnedOnNow = pinned; container.touch() }
+            })) {
+                Label("置顶到「当前」首页", systemImage: "pin.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(VesselTheme.ink)
+            }
+            .tint(VesselTheme.mint)
+        }
+        .vesselCard(accent: accent.primary, padding: 18)
+    }
+
+    private func breakdownChip(_ label: String, _ value: Int, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(VesselTheme.muted)
+            Text(VesselStats.duration(value))
+                .font(.subheadline.monospacedDigit().weight(.bold))
+                .foregroundStyle(color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(VesselTheme.glassDark.opacity(0.75), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var actionsCard: some View {
+        VStack(spacing: 10) {
+            if container.statusRaw == "active" {
+                Button {
+                    nav.start(container, timer: timer)
+                } label: {
+                    Label("开始专注计时", systemImage: "play.fill")
+                        .font(.subheadline.weight(.bold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 3)
+                }
+                .buttonStyle(DuskButton(primary: true, accent: accent.primary, fullWidth: true))
+            }
+
+            HStack(spacing: 8) {
+                ForEach(["time", "milestone", "entry"], id: \.self) { kind in
+                    Button {
+                        nav.sheet = .deposit(DepositDraft(container: container, kind: kind))
+                    } label: {
+                        Label(VesselLabels.name(kind), systemImage: "plus")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(DuskButton(fullWidth: true))
+                }
+            }
+        }
+        .vesselCard(padding: 14)
+    }
+
+    private var notesCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("步骤与备注")
+                .font(.headline.weight(.bold))
+                .foregroundStyle(VesselTheme.ink)
+
+            ForEach(Array(container.steps.enumerated()), id: \.offset) { idx, step in
+                HStack(alignment: .top, spacing: 8) {
+                    Text("\(idx + 1).")
+                        .font(.caption.monospacedDigit().bold())
+                        .foregroundStyle(accent.primary)
+                    Text(step)
+                        .font(.subheadline)
+                        .foregroundStyle(VesselTheme.ink)
+                }
+            }
+
+            if let note = container.notesMd, !note.isEmpty {
+                Text(note)
+                    .font(.subheadline)
+                    .foregroundStyle(VesselTheme.muted)
+                    .textSelection(.enabled)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .vesselCard(padding: 16)
+    }
+
+    private var checksCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("能力核验清单")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(VesselTheme.ink)
+                Spacer()
+                if !checks.isEmpty {
+                    Text("\(stats.verified)/\(stats.checkCount)")
+                        .font(.caption.monospacedDigit().bold())
+                        .foregroundStyle(VesselTheme.mint)
+                }
+            }
+
             ForEach(checks, id: \.id) { check in
                 Button {
                     if sync.saveLocal({ _ in
@@ -107,76 +228,169 @@ import SwiftData
                         check.touch()
                     }) { VesselHaptics.shared.play(.check) }
                 } label: {
-                    HStack {
+                    HStack(alignment: .top, spacing: 10) {
                         Image(systemName: check.isVerified ? "checkmark.circle.fill" : "circle")
+                            .font(.body)
                             .foregroundStyle(check.isVerified ? VesselTheme.mint : VesselTheme.muted)
-                        VStack(alignment: .leading) {
+                        VStack(alignment: .leading, spacing: 3) {
                             Text(check.label)
-                            if let evidence = check.evidenceNote { Text(evidence).font(.caption).foregroundStyle(VesselTheme.muted) }
+                                .font(.subheadline)
+                                .foregroundStyle(check.isVerified ? VesselTheme.muted : VesselTheme.ink)
+                                .strikethrough(check.isVerified)
+                                .multilineTextAlignment(.leading)
+                            if let evidence = check.evidenceNote, !evidence.isEmpty {
+                                Text(evidence)
+                                    .font(.caption)
+                                    .foregroundStyle(VesselTheme.muted)
+                            }
                         }
+                        Spacer(minLength: 0)
                     }
-                }.buttonStyle(.plain).accessibilityValue(check.isVerified ? "已核验" : "待核验")
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(check.isVerified ? "已核验" : "待核验")
             }
-            HStack {
-                TextField("新增核验项", text: $checkLabel)
+
+            HStack(spacing: 8) {
+                TextField("新增核验项…", text: $checkLabel)
+                    .font(.subheadline)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(VesselTheme.glassDark, in: RoundedRectangle(cornerRadius: 11))
+                    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(VesselTheme.hairlineSoft))
                 Button("添加") {
                     let label = checkLabel.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !label.isEmpty else { return }
                     let row = VesselCapabilityCheck(containerId: container.id, label: label)
                     row.sortOrder = (checks.last?.sortOrder ?? -1) + 1
                     if sync.saveLocal({ $0.insert(row) }) { checkLabel = "" }
-                }.disabled(checkLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .buttonStyle(DuskButton(primary: !checkLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                                        accent: VesselTheme.mint))
+                .disabled(checkLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        }.listRowBackground(VesselTheme.card)
+        }
+        .vesselCard(padding: 16)
     }
 
-    private var intelSection: some View {
-        Section("情报与备注") {
+    private var intelCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("情报与备注")
+                .font(.headline.weight(.bold))
+                .foregroundStyle(VesselTheme.ink)
+
             ForEach(intel, id: \.id) { item in
                 Button {
-                    if sync.saveLocal({ _ in item.isResolved.toggle(); item.touch() }) { VesselHaptics.shared.play(.check) }
+                    if sync.saveLocal({ _ in item.isResolved.toggle(); item.touch() }) {
+                        VesselHaptics.shared.play(.check)
+                    }
                 } label: {
-                    HStack {
+                    HStack(alignment: .top, spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(VesselLabels.name(item.kindRaw)).font(.caption).foregroundStyle(VesselTheme.apricot)
-                            Text(item.content).strikethrough(item.isResolved)
+                            Text(VesselLabels.name(item.kindRaw))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(VesselTheme.apricot)
+                            Text(item.content)
+                                .font(.subheadline)
+                                .foregroundStyle(item.isResolved ? VesselTheme.muted : VesselTheme.ink)
+                                .strikethrough(item.isResolved)
+                                .multilineTextAlignment(.leading)
                         }
                         Spacer()
-                        Image(systemName: item.isResolved ? "checkmark.circle.fill" : "circle").foregroundStyle(VesselTheme.muted)
+                        Image(systemName: item.isResolved ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(item.isResolved ? VesselTheme.mint : VesselTheme.muted)
                     }
-                }.buttonStyle(.plain).accessibilityValue(item.isResolved ? "已解决" : "待处理")
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(item.isResolved ? "已解决" : "待处理")
             }
-            Picker("类型", selection: $intelKind) {
-                ForEach(VesselLabels.intelKinds, id: \.self) { Text(VesselLabels.name($0)).tag($0) }
-            }
-            HStack {
-                TextField("补充一条情报", text: $intelContent, axis: .vertical)
+
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(VesselLabels.intelKinds, id: \.self) { kind in
+                        Button(VesselLabels.name(kind)) { intelKind = kind }
+                    }
+                } label: {
+                    Text(VesselLabels.name(intelKind))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(VesselTheme.apricot)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 9)
+                        .background(VesselTheme.elevated, in: RoundedRectangle(cornerRadius: 11))
+                }
+                TextField("补充一条情报…", text: $intelContent)
+                    .font(.subheadline)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(VesselTheme.glassDark, in: RoundedRectangle(cornerRadius: 11))
+                    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(VesselTheme.hairlineSoft))
                 Button("添加") {
                     let text = intelContent.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !text.isEmpty else { return }
                     let row = VesselIntelItem(containerId: container.id, content: text)
                     row.kindRaw = intelKind
                     if sync.saveLocal({ $0.insert(row) }) { intelContent = "" }
-                }.disabled(intelContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .buttonStyle(DuskButton(primary: !intelContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                                        accent: VesselTheme.apricot))
+                .disabled(intelContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        }.listRowBackground(VesselTheme.card)
+        }
+        .vesselCard(padding: 16)
     }
 
-    private var depositSection: some View {
-        Section("最近存入流水") {
-            if deposits.isEmpty { Text("还没有存入记录。").foregroundStyle(VesselTheme.muted) }
-            ForEach(deposits.prefix(30), id: \.id) { row in
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text(row.kindRaw == "time" ? "\(row.valueInt) 分钟 · \(VesselLabels.name(row.involvementModeRaw))" : VesselLabels.name(row.kindRaw))
+    private var depositsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("最近存入流水")
+                .font(.headline.weight(.bold))
+                .foregroundStyle(VesselTheme.ink)
+
+            if deposits.isEmpty {
+                Text("还没有存入记录。")
+                    .font(.subheadline)
+                    .foregroundStyle(VesselTheme.muted)
+            } else {
+                ForEach(deposits.prefix(30), id: \.id) { row in
+                    HStack(alignment: .top, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(row.kindRaw == "time"
+                                 ? "\(row.valueInt) 分钟 · \(VesselLabels.name(row.involvementModeRaw))"
+                                 : VesselLabels.name(row.kindRaw))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(VesselTheme.ink)
+                            if let note = row.note, !note.isEmpty {
+                                Text(note)
+                                    .font(.caption)
+                                    .foregroundStyle(VesselTheme.muted)
+                            }
+                            Text(row.occurredAt, format: .dateTime.month().day().hour().minute())
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(VesselTheme.muted.opacity(0.8))
+                        }
                         Spacer()
-                        Text(row.occurredAt, format: .dateTime.month().day().hour().minute()).font(.caption).foregroundStyle(VesselTheme.muted)
+                        Button(role: .destructive) {
+                            sync.saveLocal { _ in row.tombstone() }
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.caption)
+                                .foregroundStyle(VesselTheme.muted)
+                                .padding(8)
+                                .background(VesselTheme.elevated.opacity(0.6), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("删除这条存入")
                     }
-                    if let note = row.note { Text(note).font(.subheadline).foregroundStyle(VesselTheme.muted) }
-                }.swipeActions {
-                    Button("删除", role: .destructive) { sync.saveLocal { _ in row.tombstone() } }
+                    .padding(.vertical, 4)
+                    if row.id != deposits.prefix(30).last?.id {
+                        Divider().overlay(VesselTheme.hairlineSoft)
+                    }
                 }
             }
-        }.listRowBackground(VesselTheme.card)
+        }
+        .vesselCard(padding: 16)
     }
 }

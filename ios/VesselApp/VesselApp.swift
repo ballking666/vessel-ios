@@ -41,7 +41,7 @@ import UIKit
 struct DepositDraft {
     let container: VesselContainer
     var kind = "time"
-    var minutes = 1
+    var minutes = 30
     var mode = "solo"
     var timerVersion: Date?
 }
