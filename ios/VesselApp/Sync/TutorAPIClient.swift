@@ -135,6 +135,7 @@ struct TutorLessonsResponseDTO: Decodable {
 struct TutorErrorRecordDTO: Decodable, Identifiable {
     var id: String { recordId ?? (item + "|" + (addedDate ?? "")) }
     let recordId: String?
+    let retestStatus: String?
     let item: String
     let note: String?
     let addedDate: String?
@@ -144,8 +145,26 @@ struct TutorErrorRecordDTO: Decodable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case item, note, mastered
         case recordId = "id"
+        case retestStatus = "retest_status"
         case addedDate = "added_date"
         case dueForReview = "due_for_review"
+    }
+
+    var effectiveStatus: String {
+        if let s = retestStatus, !s.isEmpty { return s }
+        return mastered == true ? "retested" : "open"
+    }
+}
+
+struct TutorPlanBlockDTO: Decodable, Identifiable {
+    let id: String
+    let timeRange: String
+    let title: String
+    let minutes: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, minutes
+        case timeRange = "time_range"
     }
 }
 
@@ -178,6 +197,10 @@ struct TutorBriefingLessonDTO: Decodable {
 
 struct TutorBriefingDTO: Decodable {
     let carryoverScope: String?
+    let stagedInboxCount: Int?
+    let vocabPadCount: Int?
+    let effectiveTeachingStyle: String?
+    let planBlocks: [TutorPlanBlockDTO]?
     let latestLesson: TutorBriefingLessonDTO?
     let answerQuickCheck: [String]?
     let vocabQuizItems: [TutorVocabQuizItemDTO]?
@@ -185,6 +208,10 @@ struct TutorBriefingDTO: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case carryoverScope = "carryover_scope"
+        case stagedInboxCount = "staged_inbox_count"
+        case vocabPadCount = "vocab_pad_count"
+        case effectiveTeachingStyle = "effective_teaching_style"
+        case planBlocks = "plan_blocks"
         case latestLesson = "latest_lesson"
         case answerQuickCheck = "answer_quick_check"
         case vocabQuizItems = "vocab_quiz_items"
@@ -192,11 +219,97 @@ struct TutorBriefingDTO: Decodable {
     }
 }
 
+struct TutorInboxItemDTO: Decodable, Identifiable, Equatable {
+    let id: String
+    let name: String
+    let kind: String
+    let sizeBytes: Int?
+    let path: String
+    let note: String?
+    let createdAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, kind, path, note
+        case sizeBytes = "size_bytes"
+        case createdAt = "created_at"
+    }
+}
+
+struct TutorInboxResponseDTO: Decodable {
+    let ok: Bool?
+    let items: [TutorInboxItemDTO]?
+    let added: [TutorInboxItemDTO]?
+    let error: String?
+}
+
+struct TutorLiveNoteResponseDTO: Decodable {
+    let ok: Bool?
+    let kind: String?
+    let briefing: TutorBriefingDTO?
+    let error: String?
+}
+
+struct TutorErrorStatusResponseDTO: Decodable {
+    let ok: Bool?
+    let entry: TutorErrorRecordDTO?
+    let error: String?
+}
+
+struct TutorRadarItemDTO: Decodable, Identifiable, Equatable {
+    var id: String { "\(studentId)-\(date)" }
+    let studentId: String
+    let studentName: String
+    let date: String
+    let weekday: Int
+    let dayBadge: String
+    let timeLabel: String
+    let sessionTypeHint: String
+    let isPostponed: Bool
+    let hasPreparedLesson: Bool
+    let deliveryStatus: String?
+    let hasLoggedSession: Bool
+    let paymentStatus: String?
+    let pendingErrorsCount: Int
+    let stagedInboxCount: Int
+    let carryoverScope: String?
+
+    enum CodingKeys: String, CodingKey {
+        case date, weekday
+        case studentId = "student_id"
+        case studentName = "student_name"
+        case dayBadge = "day_badge"
+        case timeLabel = "time_label"
+        case sessionTypeHint = "session_type_hint"
+        case isPostponed = "is_postponed"
+        case hasPreparedLesson = "has_prepared_lesson"
+        case deliveryStatus = "delivery_status"
+        case hasLoggedSession = "has_logged_session"
+        case paymentStatus = "payment_status"
+        case pendingErrorsCount = "pending_errors_count"
+        case stagedInboxCount = "staged_inbox_count"
+        case carryoverScope = "carryover_scope"
+    }
+}
+
+struct TutorRadarResponseDTO: Decodable {
+    let ok: Bool?
+    let today: String?
+    let items: [TutorRadarItemDTO]?
+    let error: String?
+}
+
+struct TutorUploadFile {
+    let filename: String
+    let mimeType: String
+    let data: Data
+}
+
 struct TutorWrapUpPayload: Encodable {
     let date: String
     let summaryNote: String
     let hours: Double
     let paymentStatus: String
+    let carryoverScope: String?
     let logSession: Bool
     let generateParentFeedback: Bool
     let generateAccumulation: Bool
@@ -206,6 +319,7 @@ struct TutorWrapUpPayload: Encodable {
         case date, hours
         case summaryNote = "summary_note"
         case paymentStatus = "payment_status"
+        case carryoverScope = "carryover_scope"
         case logSession = "log_session"
         case generateParentFeedback = "generate_parent_feedback"
         case generateAccumulation = "generate_accumulation"
@@ -268,6 +382,7 @@ enum TutorAPIError: LocalizedError {
     static let passcodeAccount = "tutor.remote.passcode"
 
     @Published private(set) var students: [TutorStudentDTO] = []
+    @Published private(set) var radarItems: [TutorRadarItemDTO] = []
     @Published private(set) var wechatDrafts: [TutorWechatDraftDTO] = []
     @Published private(set) var loading = false
     @Published private(set) var needsPasscode = false
@@ -312,6 +427,45 @@ enum TutorAPIError: LocalizedError {
         case "ready": return "待发"
         default: return "待发"
         }
+    }
+
+    static func nextErrorStatus(after current: String) -> String {
+        switch current {
+        case "open": return "corrected"
+        case "corrected": return "retested"
+        default: return "open"
+        }
+    }
+
+    static func errorStatusLabel(for status: String) -> String {
+        switch status {
+        case "retested": return "已复测通过"
+        case "corrected": return "已订正"
+        default: return "待复测"
+        }
+    }
+
+    static func buildMultipartBody(boundary: String, files: [TutorUploadFile], note: String) -> Data {
+        var body = Data()
+        func append(_ string: String) {
+            if let data = string.data(using: .utf8) { body.append(data) }
+        }
+        let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanNote.isEmpty {
+            append("--\(boundary)\r\n")
+            append("Content-Disposition: form-data; name=\"note\"\r\n\r\n")
+            append("\(cleanNote)\r\n")
+        }
+        for file in files {
+            let safe = safeName(file.filename).replacingOccurrences(of: "\"", with: "_")
+            append("--\(boundary)\r\n")
+            append("Content-Disposition: form-data; name=\"files\"; filename=\"\(safe)\"\r\n")
+            append("Content-Type: \(file.mimeType)\r\n\r\n")
+            body.append(file.data)
+            append("\r\n")
+        }
+        append("--\(boundary)--\r\n")
+        return body
     }
 
     static func safeName(_ suggestion: String) -> String {
@@ -379,6 +533,12 @@ enum TutorAPIError: LocalizedError {
             wechatDrafts = decoded.wechatDrafts ?? []
             connectedOrigin = activeOrigin?.host
             needsPasscode = false
+            // Best-effort pull of upcoming class radar (gracefully ignored on older servers)
+            if let radarData = try? await requestData(path: "/api/tutor/dashboard/radar", method: "GET"),
+               let decodedRadar = try? JSONDecoder().decode(TutorRadarResponseDTO.self, from: radarData),
+               decodedRadar.ok != false {
+                radarItems = decodedRadar.items ?? []
+            }
         } catch TutorAPIError.authRequired {
             needsPasscode = true
             errorMessage = nil
@@ -418,6 +578,61 @@ enum TutorAPIError: LocalizedError {
         return decoded
     }
 
+    func fetchInbox(studentId: String) async throws -> [TutorInboxItemDTO] {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        let data = try await requestData(path: "/api/tutor/students/\(escaped)/inbox", method: "GET")
+        let decoded = try JSONDecoder().decode(TutorInboxResponseDTO.self, from: data)
+        if decoded.ok == false, let err = decoded.error { throw TutorAPIError.serverError(err) }
+        return decoded.items ?? []
+    }
+
+    func uploadToInbox(studentId: String, files: [TutorUploadFile], note: String = "") async throws -> [TutorInboxItemDTO] {
+        guard let origin = activeOrigin else { throw TutorAPIError.noServer }
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        guard let url = URL(string: "/api/tutor/students/\(escaped)/inbox", relativeTo: origin)?.absoluteURL else {
+            throw TutorAPIError.unreachable
+        }
+        let boundary = "VesselInbox-\(UUID().uuidString)"
+        let payload = Self.buildMultipartBody(boundary: boundary, files: files, note: note)
+        let data = try await requestRaw(
+            url: url,
+            method: "POST",
+            body: payload,
+            contentType: "multipart/form-data; boundary=\(boundary)",
+            allowRetry: true
+        )
+        let decoded = try JSONDecoder().decode(TutorInboxResponseDTO.self, from: data)
+        if decoded.ok == false, let err = decoded.error { throw TutorAPIError.serverError(err) }
+        return decoded.items ?? []
+    }
+
+    func deleteInboxItem(studentId: String, itemId: String) async throws -> [TutorInboxItemDTO] {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        let escapedItem = itemId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? itemId
+        let data = try await requestData(path: "/api/tutor/students/\(escaped)/inbox/\(escapedItem)", method: "DELETE")
+        let decoded = try JSONDecoder().decode(TutorInboxResponseDTO.self, from: data)
+        if decoded.ok == false, let err = decoded.error { throw TutorAPIError.serverError(err) }
+        return decoded.items ?? []
+    }
+
+    func captureLiveNote(studentId: String, kind: String, text: String, note: String = "") async throws -> TutorBriefingDTO? {
+        let escaped = studentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? studentId
+        let body = try JSONSerialization.data(withJSONObject: ["kind": kind, "text": text, "note": note])
+        let data = try await requestData(path: "/api/tutor/students/\(escaped)/live-note", method: "POST", body: body)
+        let decoded = try JSONDecoder().decode(TutorLiveNoteResponseDTO.self, from: data)
+        if decoded.ok == false, let err = decoded.error { throw TutorAPIError.serverError(err) }
+        return decoded.briefing
+    }
+
+    func updateErrorStatus(errorId: String, status: String) async throws -> TutorErrorRecordDTO? {
+        let escaped = errorId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? errorId
+        let body = try JSONSerialization.data(withJSONObject: ["retest_status": status])
+        let data = try await requestData(path: "/api/tutor/errors/\(escaped)/status", method: "POST", body: body)
+        let decoded = try JSONDecoder().decode(TutorErrorStatusResponseDTO.self, from: data)
+        if decoded.ok == false, let err = decoded.error { throw TutorAPIError.serverError(err) }
+        return decoded.entry
+    }
+
     func downloadFile(remotePath: String, suggestedName: String? = nil) async throws -> URL {
         guard let origin = activeOrigin else { throw TutorAPIError.noServer }
         var comp = URLComponents(url: origin.appendingPathComponent("api/tutor/file"), resolvingAgainstBaseURL: false)
@@ -444,7 +659,7 @@ enum TutorAPIError: LocalizedError {
         return try await requestRaw(url: url, method: method, body: body, allowRetry: true)
     }
 
-    private func requestRaw(url: URL, method: String, body: Data?, allowRetry: Bool) async throws -> Data {
+    private func requestRaw(url: URL, method: String, body: Data?, contentType: String = "application/json", allowRetry: Bool) async throws -> Data {
         guard let origin = activeOrigin else { throw TutorAPIError.noServer }
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -452,8 +667,10 @@ enum TutorAPIError: LocalizedError {
         if method != "GET" && method != "HEAD" {
             // Required by Vessel remoteAuth.ts same-origin CSRF check
             req.setValue(Self.originString(for: origin), forHTTPHeaderField: "Origin")
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = body
+            if body != nil {
+                req.setValue(contentType, forHTTPHeaderField: "Content-Type")
+                req.httpBody = body
+            }
         }
         let (data, response): (Data, URLResponse)
         do {
@@ -466,7 +683,7 @@ enum TutorAPIError: LocalizedError {
             let saved = savedPasscode()
             if allowRetry && !saved.isEmpty {
                 try await performLogin(origin: origin, passcode: saved)
-                return try await requestRaw(url: url, method: method, body: body, allowRetry: false)
+                return try await requestRaw(url: url, method: method, body: body, contentType: contentType, allowRetry: false)
             }
             throw TutorAPIError.authRequired
         }

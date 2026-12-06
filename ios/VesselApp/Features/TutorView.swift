@@ -43,6 +43,10 @@ import UIKit
                         .vesselCard(padding: 12)
                     }
 
+                    if !api.radarItems.isEmpty {
+                        radarStrip
+                    }
+
                     quickPhrasesStrip
 
                     if activeStudents.isEmpty {
@@ -265,6 +269,76 @@ import UIKit
     }
 
     // MARK: - Native Content
+
+    private var radarStrip: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeader("今明与本周作战台", count: api.radarItems.count)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(api.radarItems.prefix(6)) { item in
+                        if let matched = api.students.first(where: { $0.id == item.studentId }) {
+                            NavigationLink {
+                                TutorStudentDetailView(student: matched, api: api)
+                            } label: {
+                                radarCard(item)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func radarCard(_ item: TutorRadarItemDTO) -> some View {
+        let isToday = item.dayBadge == "今天"
+        let isTomorrow = item.dayBadge == "明天"
+        let accent: Color = isToday ? VesselTheme.mint : (isTomorrow ? VesselTheme.butter : VesselTheme.flamingo)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(item.dayBadge)
+                    .font(.caption2.weight(.heavy))
+                    .foregroundStyle(isToday || isTomorrow ? VesselTheme.canvas : VesselTheme.ink)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(isToday ? VesselTheme.mint : (isTomorrow ? VesselTheme.butter : VesselTheme.elevated), in: Capsule())
+                Text(item.timeLabel.isEmpty ? String(item.date.dropFirst(5)) : item.timeLabel)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(VesselTheme.muted)
+                Spacer(minLength: 4)
+                if item.stagedInboxCount > 0 {
+                    Label("\(item.stagedInboxCount)", systemImage: "tray.full.fill")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(VesselTheme.apricot)
+                }
+            }
+            Text(item.studentName)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(VesselTheme.butter)
+                .lineLimit(1)
+            Text(item.sessionTypeHint)
+                .font(.caption2)
+                .foregroundStyle(VesselTheme.ink.opacity(0.85))
+                .lineLimit(1)
+            HStack(spacing: 5) {
+                radarStepPill("备课", done: item.hasPreparedLesson)
+                radarStepPill("发微信", done: item.deliveryStatus == "sent")
+                radarStepPill("消课", done: item.hasLoggedSession)
+                radarStepPill("收款", done: item.paymentStatus == "paid")
+            }
+        }
+        .frame(width: 236, alignment: .leading)
+        .vesselCard(accent: isToday ? accent : nil, padding: 13)
+    }
+
+    private func radarStepPill(_ label: String, done: Bool) -> some View {
+        Text(label)
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(done ? VesselTheme.mint : VesselTheme.muted)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(done ? VesselTheme.mint.opacity(0.15) : VesselTheme.glassDark.opacity(0.75), in: Capsule())
+    }
 
     private var quickPhrasesStrip: some View {
         VStack(alignment: .leading, spacing: 8) {

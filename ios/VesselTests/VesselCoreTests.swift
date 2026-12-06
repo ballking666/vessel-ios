@@ -412,4 +412,63 @@ final class VesselCoreTests: XCTestCase {
         let ordered = VesselContainer.orderedForSelection(containers: [future, pinned, active], stages: [s1, s4, lt])
         XCTAssertEqual(ordered.map(\.id), ["c-active", "c-pinned", "c-future"])
     }
+
+    @MainActor func testTutorMultipartUploadRadarAndBriefingDecoding() throws {
+        let body = TutorAPIClient.buildMultipartBody(
+            boundary: "TestBoundary",
+            files: [TutorUploadFile(filename: "../photo 1.jpg", mimeType: "image/jpeg", data: Data("IMG".utf8))],
+            note: "试卷前两页"
+        )
+        let text = try XCTUnwrap(String(data: body, encoding: .utf8))
+        XCTAssertTrue(text.contains("name=\"note\""))
+        XCTAssertTrue(text.contains("试卷前两页"))
+        XCTAssertTrue(text.contains("filename=\"photo 1.jpg\""))
+        XCTAssertTrue(text.contains("Content-Type: image/jpeg"))
+        XCTAssertTrue(text.hasSuffix("--TestBoundary--\r\n"))
+
+        XCTAssertEqual(TutorAPIClient.nextErrorStatus(after: "open"), "corrected")
+        XCTAssertEqual(TutorAPIClient.nextErrorStatus(after: "corrected"), "retested")
+        XCTAssertEqual(TutorAPIClient.nextErrorStatus(after: "retested"), "open")
+
+        let radarJSON = """
+        {
+          "ok": true,
+          "today": "2026-12-06",
+          "items": [{
+            "student_id": "stu_1",
+            "student_name": "示例课程",
+            "date": "2026-12-06",
+            "weekday": 7,
+            "day_badge": "今天",
+            "time_label": "19:00",
+            "session_type_hint": "复习 + 模拟听写",
+            "is_postponed": false,
+            "has_prepared_lesson": true,
+            "delivery_status": "ready",
+            "has_logged_session": false,
+            "payment_status": null,
+            "pending_errors_count": 2,
+            "staged_inbox_count": 3,
+            "carryover_scope": "第 4 题留到下节"
+          }]
+        }
+        """
+        let radar = try JSONDecoder().decode(TutorRadarResponseDTO.self, from: Data(radarJSON.utf8))
+        let item = try XCTUnwrap(radar.items?.first)
+        XCTAssertEqual(item.dayBadge, "今天")
+        XCTAssertEqual(item.stagedInboxCount, 3)
+        XCTAssertTrue(item.hasPreparedLesson)
+
+        let briefingJSON = """
+        {
+          "carryover_scope": "第 4 题",
+          "staged_inbox_count": 2,
+          "plan_blocks": [{"id": "b1", "time_range": "0-10m", "title": "回头听写", "minutes": 10}],
+          "retest_errors": [{"id": "e1", "item": "receive", "retest_status": "open"}]
+        }
+        """
+        let briefing = try JSONDecoder().decode(TutorBriefingDTO.self, from: Data(briefingJSON.utf8))
+        XCTAssertEqual(briefing.planBlocks?.first?.title, "回头听写")
+        XCTAssertEqual(briefing.retestErrors?.first?.effectiveStatus, "open")
+    }
 }
